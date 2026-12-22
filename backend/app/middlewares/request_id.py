@@ -1,9 +1,8 @@
 import uuid
-from contextvars import ContextVar
 
 from fastapi import Request, Response
 
-request_id_context: ContextVar[str] = ContextVar("request_id", default="unknown")
+from app.core.request_context import request_id_context
 
 
 async def request_id_middleware(request: Request, call_next) -> Response:

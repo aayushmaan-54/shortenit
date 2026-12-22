@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     # Network & Security
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:5174"]
     trusted_hosts: list[str] = ["localhost", "::1", "127.0.0.1"]
-    max_body_size: int = 1_048_576  # 1 MB
+    max_body_size: int = 1_048_576  # 1 MB in binary bytes
 
     # Proxy: IPs trusted to send real client IP
     forwarded_allow_ips: str = "127.0.0.1"
@@ -32,20 +32,24 @@ class Settings(BaseSettings):
     jwt_signing_keys: dict[str, str]
     jwt_algorithm: str = "HS256"
     encryption_key: str
+    hmac_secret_key: str  # keyed hashing of OTPs and emails
     access_token_expires_in: int  # seconds, parsed from e.g. "15m"
     refresh_token_expires_in: int  # seconds, parsed from e.g. "7d"
-    refresh_grace_period: int = 10  # seconds; multi-tab refresh window
-    token_issuer: str = "ShortenIt-api"
-    token_audience: str = "ShortenIt-api"
+    refresh_grace_period: int = 5  # seconds; multi-tab refresh window
+    token_issuer: str  # public API URL; differs per environment
+    access_token_audience: str = "shortenit-api"
+    refresh_token_audience: str = "shortenit-refresh"
     jwt_leeway_seconds: int = 30  # 30 sec
 
     # OTP
-    otp_secret_key: str
     otp_length: PositiveInt = 6
     otp_expires_in: int = 300  # seconds; 5 min
     otp_resend_cooldown: int = 60  # seconds; 1 resend per min
     otp_max_attempts: PositiveInt = 3  # wrong guesses before OTP is invalidated
     otp_daily_limit: PositiveInt = 5  # OTPs sent per email per day
+
+    # Sign-up
+    sign_up_token_expires_in: int = 900  # seconds; 15 min to finish sign-up after verifying email
 
     # DB
     mongodb_uri: str = "mongodb://localhost:27017"
@@ -65,10 +69,11 @@ class Settings(BaseSettings):
         "refresh_grace_period",
         "otp_expires_in",
         "otp_resend_cooldown",
+        "sign_up_token_expires_in",
         mode="before",
     )
     @classmethod
-    def parse_duration(cls, val: str | float | timedelta) -> int:
+    def parse_duration(cls, val: str | float | timedelta):
         """Parse "15m"/"7d"-style strings (or raw numbers) into seconds"""
         if isinstance(val, (int, float)):
             seconds = int(val)
@@ -88,19 +93,19 @@ class Settings(BaseSettings):
 
         return seconds
 
-    @field_validator("otp_secret_key")
+    @field_validator("hmac_secret_key")
     @classmethod
-    def validate_otp_secret_key(cls, val: str) -> str:
+    def validate_hmac_secret_key(cls, val: str):
         """HMAC-SHA256 key should be at least as long as its 256-bit output"""
         if len(val.encode("utf-8")) < MIN_JWT_SECRET_KEY_BYTES:
             raise ValueError(
-                f"OTP_SECRET_KEY must be at least {MIN_JWT_SECRET_KEY_BYTES} bytes"
+                f"HMAC_SECRET_KEY must be at least {MIN_JWT_SECRET_KEY_BYTES} bytes"
             )
         return val
 
     @field_validator("jwt_signing_keys")
     @classmethod
-    def validate_jwt_signing_keys(cls, val: dict[str, str]) -> dict[str, str]:
+    def validate_jwt_signing_keys(cls, val: dict[str, str]):
         """Need at least one key; HS256 needs each key at least as long as its 256-bit output"""
         if not val:
             raise ValueError("JWT_SIGNING_KEYS must have at least one key")

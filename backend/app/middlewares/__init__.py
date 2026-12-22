@@ -14,12 +14,12 @@ from .trusted_host import trusted_host_middleware
 
 _middlewares = [
     cors_middleware,
+    Middleware(BaseHTTPMiddleware, dispatch=request_id_middleware),
+    Middleware(BaseHTTPMiddleware, dispatch=logging_middleware),
     trusted_host_middleware,
     https_redirect_middleware,
     Middleware(BaseHTTPMiddleware, dispatch=secure_headers_middleware),
     gzip_middleware,
-    Middleware(BaseHTTPMiddleware, dispatch=request_id_middleware),
-    Middleware(BaseHTTPMiddleware, dispatch=logging_middleware),
     Middleware(BaseHTTPMiddleware, dispatch=body_size_limit_middleware),
     Middleware(BaseHTTPMiddleware, dispatch=auth_middleware),
     Middleware(BaseHTTPMiddleware, dispatch=rate_limit_middleware),

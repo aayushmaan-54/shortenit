@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 
 from fastapi import BackgroundTasks
 from pymongo.errors import DuplicateKeyError
@@ -6,78 +6,47 @@ from pymongo.errors import DuplicateKeyError
 from app.api.v1.auth.repository import UserRepository
 from app.clients import redis_client
 from app.clients.aws import send_email
-from app.core import logger, settings
-from app.core.exceptions import (
-    BadRequestException,
-    ConflictException,
-    NotFoundException,
-    TooManyRequestsException,
-)
+from app.core import settings
+from app.core.exceptions import BadRequestException, ConflictException
 from app.core.redis_keys import OtpPurpose, RedisKey
 from app.core.security import (
+    FastHash,
+    KeyedHash,
+    create_fast_hash,
     create_hardened_hash,
     create_keyed_hash,
     create_otp,
+    create_sign_up_token,
+    decrypt_entity,
+    encrypt_entity,
     verify_keyed_hash,
 )
 from app.core.templates import email_templates
 
-ONE_DAY_SECONDS = 86_400
+SIGN_UP_MESSAGE = "Check your email for instructions to continue"
+EXPIRED_OTP_MESSAGE = "Invalid or expired code. Please request a new one"
+EXPIRED_SIGN_UP_MESSAGE = "Your sign-up session has expired. Please start again"
 
-DUPLICATE_FIELD_MESSAGES = {
-    "username": "Username is already taken",
-    "email": "Email is already registered",
-}
-
-OTP_EMAILS: dict[OtpPurpose, tuple[str, str]] = {
-    "verify_email": (
-        "verify_email.html",
-        f"Your {settings.app_name} verification code",
-    ),
+# Mapping of OTP purposes to email templates and subjects
+OTP_EMAILS = {
+    "verify_email": ("verify_email", f"Your {settings.app_name} verification code"),
 }
 
 
 class AuthService:
-    async def _send_otp(
-        self, purpose: OtpPurpose, email: str, background_tasks: BackgroundTasks
+    def _send_email(
+        self,
+        template_name: str,
+        subject: str,
+        email: str,
+        context: dict[str, Any],
+        background_tasks: BackgroundTasks,
     ):
-        """
-        Generate an OTP, store only its keyed hash with a TTL, start resend cooldown;
-        a new OTP replaces the old one and resets its failed attempts;
-        """
-        otp = create_otp()
-
-        logger.debug("OTP generated for %s (%s): %s", email, purpose, otp)
-
-        # `execute()` resets the pipeline itself, so no `async with` needed
-        pipe = redis_client.pipeline(transaction=True)
-        pipe.set(
-            RedisKey.otp(purpose, email),
-            create_keyed_hash(otp),
-            ex=settings.otp_expires_in,
+        """Render the HTML and text versions of an email template and send it in the background"""
+        html_body = email_templates.get_template(f"{template_name}.html").render(
+            context
         )
-        pipe.delete(RedisKey.otp_attempts(purpose, email))
-        pipe.set(
-            RedisKey.otp_cooldown(purpose, email),
-            1,
-            ex=settings.otp_resend_cooldown,
-        )
-        pipe.incr(RedisKey.otp_daily_count(purpose, email))
-        # NX: window starts at the first OTP of the day, later sends don't extend it
-        pipe.expire(RedisKey.otp_daily_count(purpose, email), ONE_DAY_SECONDS, nx=True)
-        await pipe.execute()
-
-        template_name, subject = OTP_EMAILS[purpose]
-        expires_in_minutes = settings.otp_expires_in // 60
-
-        html_body = email_templates.get_template(template_name).render(
-            otp_code=otp, otp_expires_in=expires_in_minutes
-        )
-        text_body = (
-            f"Your {settings.app_name} code: {otp}. "
-            f"It is valid for {expires_in_minutes} minutes. "
-            "Please do not share this code with anyone."
-        )
+        text_body = email_templates.get_template(f"{template_name}.txt").render(context)
 
         background_tasks.add_task(
             send_email,
@@ -87,18 +56,122 @@ class AuthService:
             text_body=text_body,
         )
 
-    async def sign_up(
+    def _send_account_exists_email(self, email: str, background_tasks: BackgroundTasks):
+        """Tell the owner of a registered email that someone tried to sign up with it"""
+        self._send_email(
+            template_name="account_exists",
+            subject=f"Sign-up attempt on your {settings.app_name} account",
+            email=email,
+            context={
+                "app_name": settings.app_name,
+                "login_url": f"{settings.frontend_origin}/login",
+            },
+            background_tasks=background_tasks,
+        )
+
+    async def _send_otp(
         self,
-        username: str,
+        purpose: OtpPurpose,
         email: str,
-        password: str,
+        email_hash: KeyedHash,
+        otp_cookie_hash: FastHash,
         background_tasks: BackgroundTasks,
     ):
         """
-        Create an unverified user and send an email verification OTP;
-        uniqueness is enforced by the unique indexes;
+        Generate an OTP; Set its keyed hash in Redis; Send it in email
         """
-        password_hash = create_hardened_hash(password)
+        otp = create_otp()
+
+        await redis_client.set(
+            RedisKey.otp(purpose, email_hash, otp_cookie_hash),
+            create_keyed_hash(otp),
+            ex=settings.otp_expires_in,
+        )
+
+        template_name, subject = OTP_EMAILS[purpose]
+        self._send_email(
+            template_name=template_name,
+            subject=subject,
+            email=email,
+            context={
+                "app_name": settings.app_name,
+                "otp_code": otp,
+                "otp_expires_in": settings.otp_expires_in // 60,
+            },
+            background_tasks=background_tasks,
+        )
+
+    async def sign_up(
+        self,
+        email: str,
+        otp_cookie: str,
+        background_tasks: BackgroundTasks,
+    ):
+        """
+        Start sign-up by sending an email verification OTP;
+        a registered email gets an account-exists notice instead;
+        """
+        email_hash = create_keyed_hash(email)
+        otp_cookie_hash = create_fast_hash(otp_cookie)
+
+        if await UserRepository().exists_by_email(email):
+            self._send_account_exists_email(email, background_tasks)
+            return {"message": SIGN_UP_MESSAGE}
+
+        await self._send_otp(
+            purpose="verify_email",
+            email=email,
+            email_hash=email_hash,
+            otp_cookie_hash=otp_cookie_hash,
+            background_tasks=background_tasks,
+        )
+
+        return {"message": SIGN_UP_MESSAGE}
+
+    async def confirm_user(self, email: str, otp: str, otp_cookie: str | None):
+        """
+        Verify the email OTP for this browser and issue a single-use sign-up token;
+        the user is created only when sign-up is completed with that token;
+        """
+        if not otp_cookie:
+            raise BadRequestException(EXPIRED_OTP_MESSAGE)
+
+        otp_key = RedisKey.otp(
+            "verify_email", create_keyed_hash(email), create_fast_hash(otp_cookie)
+        )
+        stored_otp_hash = cast(str | None, await redis_client.get(otp_key))
+
+        if stored_otp_hash is None:
+            raise BadRequestException(EXPIRED_OTP_MESSAGE)
+
+        if not verify_keyed_hash(otp, stored_otp_hash):
+            raise BadRequestException("Invalid code")
+
+        if not await redis_client.delete(otp_key):
+            raise BadRequestException(EXPIRED_OTP_MESSAGE)
+
+        sign_up_token = create_sign_up_token()
+        await redis_client.set(
+            RedisKey.sign_up(create_fast_hash(sign_up_token)),
+            encrypt_entity(email),
+            ex=settings.sign_up_token_expires_in,
+        )
+
+        return {"sign_up_token": sign_up_token}
+
+    async def complete_sign_up(self, sign_up_token: str, username: str, password: str):
+        """
+        Create the user for the email verified by the sign-up token;
+        the token is consumed only on success, so a taken username can be retried;
+        """
+        sign_up_key = RedisKey.sign_up(create_fast_hash(sign_up_token))
+        encrypted_email = cast(str | None, await redis_client.get(sign_up_key))
+
+        if encrypted_email is None:
+            raise BadRequestException(EXPIRED_SIGN_UP_MESSAGE)
+
+        email = decrypt_entity(encrypted_email)
+        password_hash = await create_hardened_hash(password)
 
         try:
             user_id = await UserRepository().create_user(
@@ -107,95 +180,15 @@ class AuthService:
         except DuplicateKeyError as exc:
             duplicate_field = next(iter((exc.details or {}).get("keyPattern", {})), "")
 
-            message = DUPLICATE_FIELD_MESSAGES.get(
-                duplicate_field, "Account already exists"
-            )
+            if duplicate_field == "username":
+                raise ConflictException("Username is already taken") from None
 
-            raise ConflictException(message) from None
+            if duplicate_field != "email":
+                raise
 
-        await self._send_otp(
-            purpose="verify_email", email=email, background_tasks=background_tasks
-        )
+            await redis_client.delete(sign_up_key)
+            raise BadRequestException(EXPIRED_SIGN_UP_MESSAGE) from None
 
-        return {
-            "message": "Account created. We've sent a verification code to your email",
-            "user_id": user_id,
-        }
+        await redis_client.delete(sign_up_key)
 
-    async def confirm_user(self, email: str, otp: str):
-        """
-        Verify email OTP and mark user as verified;
-        """
-        otp_key = RedisKey.otp("verify_email", email)
-        attempts_key = RedisKey.otp_attempts("verify_email", email)
-
-        otp_hash = cast(str | None, await redis_client.get(otp_key))
-        if not otp_hash:
-            raise BadRequestException(
-                "Invalid or expired code. Please request a new one"
-            )
-
-        # `execute()` resets the pipeline itself, so no `async with` needed
-        pipe = redis_client.pipeline(transaction=True)
-        pipe.incr(attempts_key)
-        pipe.expire(attempts_key, settings.otp_expires_in)
-        attempts, _ = await pipe.execute()
-
-        if attempts > settings.otp_max_attempts:
-            await redis_client.delete(otp_key)
-            raise BadRequestException(
-                "Too many incorrect attempts. Please request a new code"
-            )
-
-        if not verify_keyed_hash(otp, otp_hash):
-            remaining = settings.otp_max_attempts - attempts
-            if remaining:
-                raise BadRequestException(f"Invalid code. {remaining} attempt(s) left")
-
-            await redis_client.delete(otp_key)
-            raise BadRequestException("Invalid code. Please request a new one")
-
-        user = await UserRepository().verify_user(email=email)
-
-        await redis_client.delete(otp_key, attempts_key)
-
-        if user is None:
-            raise NotFoundException("User not found or already verified")
-
-        return user
-
-    async def resend_confirmation_email(
-        self, email: str, background_tasks: BackgroundTasks
-    ):
-        """
-        Resend email verification OTP;
-        same response whether or not the account exists, so emails can't be enumerated
-        """
-        cooldown_key = RedisKey.otp_cooldown("verify_email", email)
-        daily_count_key = RedisKey.otp_daily_count("verify_email", email)
-
-        if not await redis_client.set(
-            cooldown_key, 1, ex=settings.otp_resend_cooldown, nx=True
-        ):
-            retry_after = await redis_client.ttl(cooldown_key)
-            raise TooManyRequestsException(
-                retry_after=max(retry_after, 1),
-                message="Please wait before requesting a new code",
-            )
-
-        daily_count = cast(str | None, await redis_client.get(daily_count_key))
-        if daily_count and int(daily_count) >= settings.otp_daily_limit:
-            retry_after = await redis_client.ttl(daily_count_key)
-            raise TooManyRequestsException(
-                retry_after=max(retry_after, 1),
-                message="Daily limit reached. Please try again tomorrow",
-            )
-
-        if await UserRepository().get_unverified_user(email=email):
-            await self._send_otp(
-                purpose="verify_email", email=email, background_tasks=background_tasks
-            )
-
-        return {
-            "message": "If an unverified account exists for this email, we've sent a new code"
-        }
+        return {"user_id": user_id}

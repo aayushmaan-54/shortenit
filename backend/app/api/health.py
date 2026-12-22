@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.clients import redis_client
 from app.core import logger
+from app.repositories import BaseRepository
 
 router = APIRouter(prefix="/health", tags=["system"])
 
@@ -18,13 +19,12 @@ async def _check_redis() -> None:
 
 
 READINESS_CHECKS = {
+    "mongodb": BaseRepository.ping,
     "redis": _check_redis,
 }
 
 
-async def _run_check(
-    name: str, check: Callable[[], Awaitable[None]]
-) -> tuple[str, bool]:
+async def _run_check(name: str, check: Callable[[], Awaitable[None]]):
     """Run one check with a timeout; never raise, so one failure can't break the others"""
     try:
         await asyncio.wait_for(check(), timeout=CHECK_TIMEOUT_S)

@@ -10,7 +10,7 @@ A high-throughput, multi-tenant URL shortening service built to handle sub-milli
 
 ## Tech Stack
 * **Frontend:** React.js, Tailwind CSS, TanStack (Router, Query, Table, Charts)
-* **Backend:** FastAPI (Python), Motor (Async Driver), JWT Auth
+* **Backend:** FastAPI (Python), PyMongo (Driver), JWT Auth
 * **Databases:** MongoDB (OLTP), Redis (Cache & Message Broker), ClickHouse (OLAP Analytics)
 * **Infrastructure:** Docker, Caddy (Reverse Proxy), AWS S3
 

@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Relay: branded short links and real-time analytics for teams</title>
+<meta name="description" content="Short links on your own domain, with live analytics, custom roles and an API. Free to start.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+
+<!-- Tailwind (play CDN). For production, compile Tailwind with the same config instead. -->
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  // Shared design tokens: identical to signup.html, reuse on every page.
+  const v = n => `rgb(var(--${n}) / <alpha-value>)`;
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          canvas: v('canvas'), surface: v('surface'), sunken: v('sunken'),
+          line: { DEFAULT: v('line'), strong: v('line-strong') },
+          fg: v('fg'), muted: v('muted'), subtle: v('subtle'),
+          accent: { DEFAULT: v('accent'), hover: v('accent-hover'), text: v('accent-text'), soft: v('accent-soft') },
+          ok: v('ok'), warn: v('warn'), bad: v('bad'),
+        },
+        fontFamily: {
+          sans: ['Geist', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'Helvetica', 'Arial', 'sans-serif'],
+          mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        },
+        fontSize: { xs: ['12px', '16px'], sm: ['13px', '20px'], base: ['14px', '22px'], md: ['15px', '24px'], lg: ['17px', '27px'], '2xl': ['24px', '32px'], '3xl': ['30px', '38px'] },
+      },
+    },
+  };
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --canvas: 250 250 250; --surface: 255 255 255; --sunken: 244 244 245;
+    --line: 228 228 231; --line-strong: 212 212 216;
+    --fg: 9 9 11; --muted: 82 82 91; --subtle: 113 113 122;
+    --accent: 79 70 229; --accent-hover: 67 56 202; --accent-text: 79 70 229; --accent-soft: 238 242 255;
+    --ok: 21 128 61; --warn: 180 83 9; --bad: 220 38 38;
+    --shadow-hero: 0 1px 2px rgb(9 9 11 / .04), 0 30px 60px -30px rgb(9 9 11 / .22);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --canvas: 9 9 11; --surface: 17 17 19; --sunken: 24 24 27;
+      --line: 39 39 42; --line-strong: 63 63 70;
+      --fg: 250 250 250; --muted: 161 161 170; --subtle: 132 132 142;
+      --accent: 79 70 229; --accent-hover: 99 102 241; --accent-text: 165 180 252; --accent-soft: 30 27 75;
+      --ok: 74 222 128; --warn: 251 191 36; --bad: 248 113 113;
+      --shadow-hero: 0 0 0 1px rgb(255 255 255 / .03), 0 30px 60px -30px rgb(0 0 0 / .7);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: 9 9 11; --surface: 17 17 19; --sunken: 24 24 27;
+    --line: 39 39 42; --line-strong: 63 63 70;
+    --fg: 250 250 250; --muted: 161 161 170; --subtle: 132 132 142;
+    --accent: 79 70 229; --accent-hover: 99 102 241; --accent-text: 165 180 252; --accent-soft: 30 27 75;
+    --ok: 74 222 128; --warn: 251 191 36; --bad: 248 113 113;
+    --shadow-hero: 0 0 0 1px rgb(255 255 255 / .03), 0 30px 60px -30px rgb(0 0 0 / .7);
+  }
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: rgb(var(--canvas)); }
+  html { scroll-behavior: smooth; scroll-padding-top: calc(72px + env(safe-area-inset-top, 0px)); }
+  body { margin: 0; background: rgb(var(--canvas)); color: rgb(var(--fg)); -webkit-font-smoothing: antialiased; }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 50; background: rgb(var(--canvas)); }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid rgb(var(--accent) / .7); outline-offset: 2px; border-radius: 6px; }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; transition: background-color .15s, border-color .15s, color .15s; }
+  .btn-lg { height: 44px; padding: 0 20px; font-size: 15px; }
+  .btn-primary { background: rgb(var(--accent)); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 1px 2px rgb(var(--accent) / .3); }
+  .btn-primary:hover { background: rgb(var(--accent-hover)); }
+  .btn-secondary { background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); color: rgb(var(--fg)); }
+  .btn-secondary:hover { background: rgb(var(--sunken)); border-color: rgb(var(--line-strong)); }
+  .btn-ghost { color: rgb(var(--muted)); }
+  .btn-ghost:hover { color: rgb(var(--fg)); background: rgb(var(--sunken)); }
+  .btn:disabled { opacity: .65; pointer-events: none; }
+  .input { width: 100%; height: 40px; padding: 0 12px; border-radius: 7px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); color: rgb(var(--fg)); font-size: 14px; transition: border-color .15s, box-shadow .15s; }
+  .input:hover { border-color: rgb(var(--line-strong)); }
+  .input:focus { border-color: rgb(var(--accent) / .8); box-shadow: 0 0 0 3px rgb(var(--accent) / .16); outline: none; }
+  .input[aria-invalid="true"] { border-color: rgb(var(--bad)); box-shadow: 0 0 0 3px rgb(var(--bad) / .12); }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: rgb(var(--sunken)); border: 1px solid rgb(var(--line)); }
+  .seg button { height: 40px; padding: 0 14px; border-radius: 6px; font-size: 13px; font-weight: 500; color: rgb(var(--muted)); display: inline-flex; align-items: center; gap: 6px; transition: color .15s, background-color .15s; }
+  .seg button:hover { color: rgb(var(--fg)); }
+  .seg button[aria-checked="true"] { background: rgb(var(--surface)); color: rgb(var(--fg)); box-shadow: 0 1px 2px rgb(9 9 11 / .08), 0 0 0 1px rgb(var(--line)); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 9999px; font-size: 12px; font-weight: 500; border: 1px solid; white-space: nowrap; }
+  .badge-ok { color: rgb(var(--ok)); border-color: rgb(var(--ok) / .2); background: rgb(var(--ok) / .08); }
+  .badge-warn { color: rgb(var(--warn)); border-color: rgb(var(--warn) / .25); background: rgb(var(--warn) / .08); }
+  .badge-muted { color: rgb(var(--muted)); border-color: rgb(var(--line)); background: rgb(var(--sunken)); }
+  .badge-accent { color: rgb(var(--accent-text)); border-color: rgb(var(--accent) / .2); background: rgb(var(--accent-soft)); }
+  .tab { width: 100%; text-align: left; border-radius: 12px; border: 1px solid transparent; padding: 14px 16px; transition: background-color .15s, border-color .15s; }
+  .tab:hover { background: rgb(var(--surface) / .6); }
+  .tab[aria-selected="true"] { background: rgb(var(--surface)); border-color: rgb(var(--line)); box-shadow: 0 1px 2px rgb(9 9 11 / .05); }
+  .tab[aria-selected="true"] .tab-icon { color: rgb(var(--accent-text)); }
+  .tab .tab-desc { display: none; }
+  @media (min-width: 1024px) { .tab .tab-desc { display: block; } }
+  .faq summary { list-style: none; cursor: pointer; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq[open] .faq-chev { transform: rotate(180deg); }
+  .mini-chk { width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-content: center; border: 1px solid rgb(var(--line-strong)); }
+  .mini-chk.on { background: rgb(var(--accent)); border-color: rgb(var(--accent)); }
+  .mini-chk.on::after { content: ""; width: 8px; height: 4.5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); }
+  .mini-chk.lock { opacity: .55; }
+  .live-dot { position: relative; width: 6px; height: 6px; border-radius: 9999px; background: rgb(var(--ok)); }
+  .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(var(--ok)); animation: ring 1.8s ease-out infinite; }
+  .caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; background: rgb(var(--accent-text)); vertical-align: -0.12em; animation: blink 1s steps(1) infinite; }
+  .code { background: #0c0c0f; color: #d4d4d8; }
+  .code .k { color: #a1a1aa; } .code .s { color: #a5b4fc; } .code .n { color: #86efac; } .code .c { color: #71717a; }
+  @keyframes ring { from { transform: scale(1); opacity: .55; } to { transform: scale(2.8); opacity: 0; } }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes tick { from { color: rgb(var(--accent-text)); } to { color: rgb(var(--fg)); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .rise { animation: rise .32s cubic-bezier(.2,.8,.2,1); }
+  .ticked { animation: tick 1s ease-out; }
+  .spin { animation: spin .8s linear infinite; }
+  .fade-long { transition: opacity .5s ease, filter .5s ease; }
+  .fade-long.gone { opacity: .35; filter: blur(.4px); text-decoration: line-through; text-decoration-color: rgb(var(--subtle) / .6); }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body class="font-sans">
+
+<!-- ============ Header ============ -->
+<header class="sticky z-40 border-b border-line/70 bg-canvas/80 backdrop-blur-md" style="top: env(safe-area-inset-top, 0px)">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 h-16 flex items-center gap-8">
+    <a href="#top" class="flex items-center gap-2.5 shrink-0" aria-label="Relay home">
+      <svg viewBox="0 0 28 28" class="size-7" aria-hidden="true"><rect width="28" height="28" rx="7" style="fill:rgb(var(--accent))"/><rect x="7" y="8" width="14" height="2.6" rx="1.3" fill="#fff"/><rect x="7" y="12.7" width="9.5" height="2.6" rx="1.3" fill="#fff" opacity=".85"/><rect x="7" y="17.4" width="5" height="2.6" rx="1.3" fill="#fff" opacity=".7"/></svg>
+      <span class="text-[15px] font-semibold tracking-tight">Relay</span>
+    </a>
+    <nav class="hidden md:flex items-center gap-7 text-sm text-muted" aria-label="Main">
+      <a href="#product" class="hover:text-fg">Product</a>
+      <a href="#developers" class="hover:text-fg">Developers</a>
+      <a href="#pricing" class="hover:text-fg">Pricing</a>
+      <a href="#faq" class="hover:text-fg">FAQ</a>
+    </nav>
+    <div class="ml-auto flex items-center gap-1.5">
+      <a href="login.html" class="btn btn-ghost hidden sm:inline-flex">Sign in</a>
+      <a href="signup.html" class="btn btn-primary">Start for free</a>
+      <button id="menu-btn" class="md:hidden size-10 inline-flex items-center justify-center rounded-md text-muted hover:text-fg hover:bg-sunken" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav"><i data-icon="menu" class="size-5"></i></button>
+    </div>
+  </div>
+  <nav id="mobile-nav" class="hidden md:hidden border-t border-line bg-canvas px-5 py-3" aria-label="Mobile">
+    <a href="#product" class="flex items-center h-11 text-md">Product</a>
+    <a href="#developers" class="flex items-center h-11 text-md">Developers</a>
+    <a href="#pricing" class="flex items-center h-11 text-md">Pricing</a>
+    <a href="#faq" class="flex items-center h-11 text-md">FAQ</a>
+    <a href="login.html" class="flex items-center h-11 text-md text-muted">Sign in</a>
+  </nav>
+</header>
+
+<main id="top">
+<!-- ============ Hero ============ -->
+<section class="max-w-[1200px] mx-auto px-5 sm:px-8 pt-14 sm:pt-20 pb-20">
+  <h1 class="text-[40px] leading-[1.04] sm:text-[58px] lg:text-[66px] font-semibold tracking-[-0.042em] max-w-[16ch] lg:max-w-none">Short links on your own domain,<br class="hidden lg:block"> with every click accounted for.</h1>
+  <div class="mt-6 sm:mt-8 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 lg:gap-12">
+    <p class="text-md sm:text-lg text-muted max-w-[52ch]">Relay gives marketing, product and engineering teams one shared workspace for branded links, live analytics and access control.</p>
+    <div class="shrink-0">
+      <div class="flex flex-wrap gap-2">
+        <a href="signup.html" class="btn btn-primary btn-lg">Start for free</a>
+        <a href="#product" class="btn btn-secondary btn-lg">See how it works</a>
+      </div>
+      <p class="text-xs text-subtle mt-3">The Free plan includes 25 links a month. No card needed.</p>
+    </div>
+  </div>
+
+  <!-- Interactive demo -->
+  <div class="mt-10 sm:mt-14 rounded-[20px] border border-line bg-surface p-2" style="box-shadow: var(--shadow-hero)">
+    <div class="rounded-[14px] border border-line bg-canvas p-4 sm:p-6">
+      <form id="demo" novalidate class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:items-center">
+        <div class="relative">
+          <label for="demo-url" class="sr-only">Long URL to shorten</label>
+          <i data-icon="link" class="size-[18px] absolute left-4 top-1/2 -translate-y-1/2 text-subtle pointer-events-none"></i>
+          <input id="demo-url" class="input h-12 pl-11 font-mono text-[13px]" autocomplete="off" spellcheck="false" inputmode="url"
+                 value="https://www.acme.com/products/orbit-x/pricing?plan=enterprise&billing=annual&utm_source=newsletter&utm_campaign=q4_launch">
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <div class="seg" role="radiogroup" aria-label="Short link type">
+            <button type="button" role="radio" aria-checked="true" data-type="random"><i data-icon="shuffle" class="size-3.5"></i>Random</button>
+            <button type="button" role="radio" aria-checked="false" data-type="friendly"><i data-icon="smile" class="size-3.5"></i>Friendly</button>
+            <button type="button" role="radio" aria-checked="false" data-type="custom"><i data-icon="pencil" class="size-3.5"></i>Custom</button>
+          </div>
+          <div class="relative">
+            <label for="demo-domain" class="sr-only">Domain</label>
+            <select id="demo-domain" class="input h-12 pr-9 appearance-none cursor-pointer font-mono text-[13px] w-auto">
+              <option>go.acme.com</option><option>acme.link</option><option>rly.to</option>
+            </select>
+            <i data-icon="chevron-down" class="size-4 absolute right-3 top-1/2 -translate-y-1/2 text-subtle pointer-events-none"></i>
+          </div>
+        </div>
+        <button id="demo-go" type="submit" class="btn btn-primary btn-lg h-12 px-6 min-w-[124px]">Shorten</button>
+      </form>
+      <div id="alias-row" class="hidden mt-3 max-w-md">
+        <label for="demo-alias" class="sr-only">Custom alias</label>
+        <div class="flex items-stretch h-10 rounded-[7px] border border-line bg-surface focus-within:border-accent/80 focus-within:shadow-[0_0_0_3px_rgb(var(--accent)/.16)]">
+          <span id="alias-prefix" class="flex items-center px-3 border-r border-line bg-sunken/60 rounded-l-[6px] font-mono text-[13px] text-muted">go.acme.com/</span>
+          <input id="demo-alias" class="flex-1 min-w-0 bg-transparent px-3 font-mono text-[13px] outline-none" value="spring-launch" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+      <p id="demo-err" class="hidden mt-2 text-xs text-bad" role="alert"></p>
+
+      <div class="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        <div class="rounded-xl border border-line bg-surface p-5 sm:p-6 min-w-0">
+          <p id="demo-long" class="fade-long gone font-mono text-xs text-subtle truncate">https://www.acme.com/products/orbit-x?utm_source=twitter&amp;utm_medium=social&amp;utm_campaign=q4_launch</p>
+          <div class="flex items-center gap-2 mt-2 min-w-0">
+            <span class="font-mono text-[22px] sm:text-[30px] tracking-[-0.02em] truncate" aria-live="polite"><span id="demo-short">go.acme.com/q4-launch</span><span id="demo-caret" class="caret hidden"></span></span>
+            <button id="demo-copy" type="button" class="shrink-0 size-9 inline-flex items-center justify-center rounded-md text-muted hover:text-fg hover:bg-sunken" aria-label="Copy short link"><i data-icon="copy" class="size-4"></i></button>
+          </div>
+          <div class="mt-6 flex items-end justify-between gap-4">
+            <div>
+              <p class="text-xs text-muted">Clicks</p>
+              <p id="demo-clicks" class="text-[32px] leading-none mt-1.5 font-semibold tracking-[-0.03em] tnum">1,284</p>
+            </div>
+            <svg id="demo-spark" class="w-[55%] max-w-[260px] h-[56px]" viewBox="0 0 260 56" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="spark-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:rgb(var(--accent-text));stop-opacity:.22"/><stop offset="1" style="stop-color:rgb(var(--accent-text));stop-opacity:0"/></linearGradient></defs>
+              <path id="spark-area" fill="url(#spark-g)"/>
+              <path id="spark-line" fill="none" style="stroke:rgb(var(--accent-text))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+        </div>
+        <div class="rounded-xl border border-line bg-surface p-5 sm:p-6 min-w-0">
+          <div class="flex items-center justify-between">
+            <p class="text-sm font-medium">Live clicks</p>
+            <span class="badge badge-ok"><span class="live-dot"></span>Live</span>
+          </div>
+          <ul id="demo-feed" class="mt-3 space-y-0.5" aria-live="off"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Product tour ============ -->
+<section id="product" class="border-t border-line">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 sm:py-28">
+    <div class="max-w-[640px]">
+      <h2 class="text-[30px] sm:text-[40px] leading-[1.1] font-semibold tracking-[-0.032em]">One workspace for every link your company shares</h2>
+      <p class="text-md sm:text-lg text-muted mt-4">Marketing launches campaigns, support shares docs, engineering ships release notes. Relay keeps all of it on your domains, under one set of analytics and permissions.</p>
+    </div>
+
+    <div class="mt-12 grid lg:grid-cols-[320px_minmax(0,1fr)] gap-4 lg:gap-8">
+      <div role="tablist" aria-label="Product features" aria-orientation="vertical" class="flex lg:flex-col gap-2 overflow-x-auto -mx-5 px-5 lg:mx-0 lg:px-0 pb-1">
+        <button role="tab" id="t-links" aria-controls="p-links" aria-selected="true" class="tab shrink-0 lg:shrink" data-tab="links">
+          <span class="flex items-center gap-2.5 text-sm font-medium"><i data-icon="link" class="tab-icon size-4 text-subtle"></i>Link manager</span>
+          <span class="tab-desc text-sm text-muted mt-1.5">Search, filter and bulk-edit thousands of links. Random, friendly-word or custom aliases.</span>
+        </button>
+        <button role="tab" id="t-analytics" aria-controls="p-analytics" aria-selected="false" tabindex="-1" class="tab shrink-0 lg:shrink" data-tab="analytics">
+          <span class="flex items-center gap-2.5 text-sm font-medium"><i data-icon="activity" class="tab-icon size-4 text-subtle"></i>Real-time analytics</span>
+          <span class="tab-desc text-sm text-muted mt-1.5">Clicks, unique visitors, referrers, devices and countries, updated as they happen.</span>
+        </button>
+        <button role="tab" id="t-domains" aria-controls="p-domains" aria-selected="false" tabindex="-1" class="tab shrink-0 lg:shrink" data-tab="domains">
+          <span class="flex items-center gap-2.5 text-sm font-medium"><i data-icon="globe" class="tab-icon size-4 text-subtle"></i>Custom domains</span>
+          <span class="tab-desc text-sm text-muted mt-1.5">Connect go.yourcompany.com in minutes. Relay checks your DNS and handles SSL.</span>
+        </button>
+        <button role="tab" id="t-roles" aria-controls="p-roles" aria-selected="false" tabindex="-1" class="tab shrink-0 lg:shrink" data-tab="roles">
+          <span class="flex items-center gap-2.5 text-sm font-medium"><i data-icon="shield-check" class="tab-icon size-4 text-subtle"></i>Roles and permissions</span>
+          <span class="tab-desc text-sm text-muted mt-1.5">Admin, Editor and Viewer out of the box. Build custom roles on Gold.</span>
+        </button>
+      </div>
+
+      <div class="rounded-[20px] border border-line bg-sunken/60 p-3 sm:p-5 min-h-[440px]">
+        <!-- Links -->
+        <div role="tabpanel" id="p-links" aria-labelledby="t-links" class="rise">
+          <div class="rounded-xl border border-line bg-surface overflow-hidden">
+            <div class="flex items-center gap-2 px-4 h-14 border-b border-line">
+              <div class="flex-1 max-w-xs h-8 rounded-md border border-line bg-canvas px-3 flex items-center gap-2 text-sm text-subtle"><i data-icon="link" class="size-3.5"></i>Search 1,284 links</div>
+              <span class="btn btn-secondary h-8 px-3 text-sm pointer-events-none"><i data-icon="list-filter" class="size-3.5"></i><span class="hidden sm:inline">Filter</span></span>
+              <span class="btn btn-secondary h-8 px-3 text-sm pointer-events-none ml-auto"><i data-icon="download" class="size-3.5"></i><span class="hidden sm:inline">Export</span></span>
+            </div>
+            <div id="mock-links" class="divide-y divide-line text-sm"></div>
+          </div>
+        </div>
+        <!-- Analytics -->
+        <div role="tabpanel" id="p-analytics" aria-labelledby="t-analytics" class="hidden">
+          <div class="rounded-xl border border-line bg-surface overflow-hidden">
+            <div class="grid grid-cols-3 divide-x divide-line border-b border-line">
+              <div class="p-4"><p class="text-xs text-muted">Total clicks</p><p class="text-xl sm:text-2xl font-semibold tracking-[-0.03em] tnum mt-1">48,912</p><p class="text-xs text-ok mt-1 inline-flex items-center gap-1"><i data-icon="trending-up" class="size-3.5"></i>+18.2%</p></div>
+              <div class="p-4"><p class="text-xs text-muted">Unique visitors</p><p class="text-xl sm:text-2xl font-semibold tracking-[-0.03em] tnum mt-1">34,728</p><p class="text-xs text-subtle mt-1">1.41 per visitor</p></div>
+              <div class="p-4"><p class="text-xs text-muted flex items-center gap-1.5">Clicks today<span class="live-dot"></span></p><p class="text-xl sm:text-2xl font-semibold tracking-[-0.03em] tnum mt-1">2,418</p><p class="text-xs text-subtle mt-1">Top: Twitter</p></div>
+            </div>
+            <div class="p-4">
+              <svg viewBox="0 0 600 170" class="w-full h-[170px]" preserveAspectRatio="none" aria-hidden="true">
+                <defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:rgb(var(--accent-text));stop-opacity:.22"/><stop offset="1" style="stop-color:rgb(var(--accent-text));stop-opacity:0"/></linearGradient></defs>
+                <g style="stroke:rgb(var(--line))" stroke-dasharray="2 4"><line x1="0" x2="600" y1="42" y2="42"/><line x1="0" x2="600" y1="85" y2="85"/><line x1="0" x2="600" y1="128" y2="128"/></g>
+                <path d="M0 140 C40 136 60 120 100 124 S160 138 200 112 S260 60 300 72 S360 100 400 80 S470 30 510 44 S570 70 600 36 L600 170 L0 170 Z" fill="url(#ag)"/>
+                <path d="M0 140 C40 136 60 120 100 124 S160 138 200 112 S260 60 300 72 S360 100 400 80 S470 30 510 44 S570 70 600 36" fill="none" style="stroke:rgb(var(--accent-text))" stroke-width="2.25" vector-effect="non-scaling-stroke"/>
+              </svg>
+            </div>
+            <div class="grid sm:grid-cols-2 gap-x-8 gap-y-2.5 px-4 pb-5 text-sm">
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Twitter</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[86%] rounded-full bg-accent"></span></span><span class="w-10 text-right tnum text-muted">41%</span></div>
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Mobile</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[78%] rounded-full bg-accent"></span></span><span class="w-10 text-right tnum text-muted">61%</span></div>
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Google</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[56%] rounded-full bg-accent/80"></span></span><span class="w-10 text-right tnum text-muted">27%</span></div>
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Desktop</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[46%] rounded-full bg-accent/80"></span></span><span class="w-10 text-right tnum text-muted">34%</span></div>
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Direct</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[36%] rounded-full bg-accent/60"></span></span><span class="w-10 text-right tnum text-muted">18%</span></div>
+              <div class="flex items-center gap-3"><span class="w-20 text-muted">Tablet</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[8%] rounded-full bg-accent/60"></span></span><span class="w-10 text-right tnum text-muted">5%</span></div>
+            </div>
+          </div>
+        </div>
+        <!-- Domains -->
+        <div role="tabpanel" id="p-domains" aria-labelledby="t-domains" class="hidden">
+          <div class="rounded-xl border border-line bg-surface divide-y divide-line">
+            <div class="flex flex-wrap items-center gap-3 p-4"><span class="size-9 rounded-md border border-line bg-sunken grid place-items-center text-muted"><i data-icon="globe" class="size-4"></i></span><div class="flex-1 min-w-0"><p class="text-sm font-semibold flex flex-wrap items-center gap-2">go.acme.com<span class="badge badge-ok"><i data-icon="circle-check" class="size-3"></i>Verified</span><span class="badge badge-accent">Primary</span></p><p class="text-xs text-subtle mt-1">643 links, SSL certificate active</p></div></div>
+            <div class="flex flex-wrap items-center gap-3 p-4"><span class="size-9 rounded-md border border-line bg-sunken grid place-items-center text-muted"><i data-icon="globe" class="size-4"></i></span><div class="flex-1 min-w-0"><p class="text-sm font-semibold flex flex-wrap items-center gap-2">acme.link<span class="badge badge-ok"><i data-icon="circle-check" class="size-3"></i>Verified</span></p><p class="text-xs text-subtle mt-1">425 links, SSL certificate active</p></div></div>
+            <div class="p-4">
+              <div class="flex flex-wrap items-center gap-3"><span class="size-9 rounded-md border border-line bg-sunken grid place-items-center text-muted"><i data-icon="globe" class="size-4"></i></span><div class="flex-1 min-w-0"><p class="text-sm font-semibold flex flex-wrap items-center gap-2">links.acme.co<span class="badge badge-warn"><i data-icon="clock" class="size-3"></i>Pending</span></p><p class="text-xs text-subtle mt-1">Waiting for DNS</p></div><span class="btn btn-secondary h-8 px-3 text-sm pointer-events-none"><i data-icon="refresh-cw" class="size-3.5"></i>Check DNS</span></div>
+              <div class="mt-4 rounded-lg border border-warn/30 bg-warn/[.06] p-3">
+                <p class="text-sm flex items-start gap-2"><i data-icon="circle-alert" class="size-4 text-warn mt-0.5"></i>Add this record at your DNS provider to verify links.acme.co.</p>
+                <div class="mt-3 overflow-x-auto rounded-md border border-line bg-surface">
+                  <div class="grid grid-cols-[80px_90px_minmax(140px,1fr)_60px] min-w-[400px] text-xs">
+                    <span class="px-3 h-8 flex items-center text-subtle border-b border-line">Type</span><span class="px-3 h-8 flex items-center text-subtle border-b border-line">Name</span><span class="px-3 h-8 flex items-center text-subtle border-b border-line">Value</span><span class="px-3 h-8 flex items-center text-subtle border-b border-line">TTL</span>
+                    <span class="px-3 h-10 flex items-center font-mono">CNAME</span><span class="px-3 h-10 flex items-center font-mono">links</span><span class="px-3 h-10 flex items-center font-mono">cname.rly.to</span><span class="px-3 h-10 flex items-center text-muted">Auto</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <!-- Roles -->
+        <div role="tabpanel" id="p-roles" aria-labelledby="t-roles" class="hidden">
+          <div class="rounded-xl border border-line bg-surface overflow-x-auto">
+            <div id="mock-roles" class="min-w-[460px] text-sm"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Developers ============ -->
+<section id="developers" class="border-t border-line bg-sunken/40">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 sm:py-28 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-12 lg:gap-16 items-center">
+    <div>
+      <h2 class="text-[30px] sm:text-[40px] leading-[1.1] font-semibold tracking-[-0.032em]">Create links from your code</h2>
+      <p class="text-md sm:text-lg text-muted mt-4 max-w-[48ch]">Generate links in your product, your CMS or your release pipeline. The same permissions and analytics apply to every link, however it was made.</p>
+      <ul class="mt-8 space-y-4 text-sm">
+        <li class="flex gap-3"><span class="size-8 shrink-0 rounded-md border border-line bg-surface grid place-items-center text-muted"><i data-icon="key-round" class="size-4"></i></span><div><p class="font-medium">REST API with workspace keys</p><p class="text-muted mt-0.5">Scope keys to a workspace and revoke them any time.</p></div></li>
+        <li class="flex gap-3"><span class="size-8 shrink-0 rounded-md border border-line bg-surface grid place-items-center text-muted"><i data-icon="webhook" class="size-4"></i></span><div><p class="font-medium">Webhooks for every click</p><p class="text-muted mt-0.5">Stream click events to your warehouse or CRM as they happen.</p></div></li>
+        <li class="flex gap-3"><span class="size-8 shrink-0 rounded-md border border-line bg-surface grid place-items-center text-muted"><i data-icon="terminal" class="size-4"></i></span><div><p class="font-medium">SDKs for TypeScript, Python and Go</p><p class="text-muted mt-0.5">Typed clients with retries and pagination built in.</p></div></li>
+      </ul>
+      <a href="#" class="btn btn-secondary mt-8"><i data-icon="book-open" class="size-4"></i>Read the API reference</a>
+    </div>
+    <div class="code rounded-2xl border border-white/10 overflow-hidden min-w-0" style="box-shadow: var(--shadow-hero)">
+      <div class="flex items-center justify-between px-4 h-11 border-b border-white/10">
+        <span class="text-xs text-zinc-400">Create a link</span>
+        <button id="code-copy" type="button" class="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-xs text-zinc-400 hover:text-white hover:bg-white/10"><i data-icon="copy" class="size-3.5"></i>Copy</button>
+      </div>
+<pre id="code-req" class="px-5 py-5 overflow-x-auto font-mono text-[12.5px] leading-[1.75]"><span class="k">curl</span> https://api.rly.to/v3/links \
+  -H <span class="s">"Authorization: Bearer $RELAY_API_KEY"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{
+    "url": "https://www.acme.com/products/orbit-x",
+    "domain": "go.acme.com",
+    "alias": "q4-launch",
+    "utm": { "source": "twitter", "campaign": "q4_launch" }
+  }'</span></pre>
+      <div class="px-4 h-9 flex items-center border-y border-white/10 text-xs text-zinc-400">Response</div>
+<pre class="px-5 py-5 overflow-x-auto font-mono text-[12.5px] leading-[1.75]">{
+  <span class="k">"id"</span>: <span class="s">"lnk_8fK2xQ9tRm"</span>,
+  <span class="k">"short_url"</span>: <span class="s">"https://go.acme.com/q4-launch"</span>,
+  <span class="k">"clicks"</span>: <span class="n">0</span>,
+  <span class="k">"created_by"</span>: <span class="s">"api_key:marketing-site"</span>
+}</pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ Pricing ============ -->
+<section id="pricing" class="border-t border-line">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 sm:py-28">
+    <div class="max-w-[640px]">
+      <h2 class="text-[30px] sm:text-[40px] leading-[1.1] font-semibold tracking-[-0.032em]">Pricing that grows with your links</h2>
+      <p class="text-md sm:text-lg text-muted mt-4">Every plan includes unlimited redirects and real-time analytics. Upgrade when you need your own domains or more control.</p>
+    </div>
+    <div id="plans" class="mt-12 grid gap-4 md:grid-cols-3"></div>
+    <p class="text-xs text-subtle mt-5">Prices in USD, billed monthly per workspace. Upgrades take effect right away and are prorated.</p>
+  </div>
+</section>
+
+<!-- ============ FAQ ============ -->
+<section id="faq" class="border-t border-line">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-20 sm:py-28 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] gap-10 lg:gap-16">
+    <div>
+      <h2 class="text-[30px] sm:text-[40px] leading-[1.1] font-semibold tracking-[-0.032em]">Questions, answered</h2>
+      <p class="text-md text-muted mt-4">Something else on your mind? Email <a href="mailto:hello@rly.to" class="text-fg underline underline-offset-4 decoration-line-strong hover:decoration-fg">hello@rly.to</a> and a person will reply.</p>
+    </div>
+    <div id="faq-list" class="divide-y divide-line border-y border-line"></div>
+  </div>
+</section>
+
+<!-- ============ Final CTA ============ -->
+<section class="max-w-[1200px] mx-auto px-5 sm:px-8 pb-20 sm:pb-28">
+  <div class="rounded-[24px] bg-fg text-canvas px-6 sm:px-12 py-12 sm:py-16 grid lg:grid-cols-[minmax(0,1.4fr)_auto] gap-8 items-end">
+    <div>
+      <h2 class="text-[30px] sm:text-[44px] leading-[1.08] font-semibold tracking-[-0.035em] max-w-[18ch]">Put your next link on your own domain.</h2>
+      <p class="text-md text-canvas/70 mt-4 max-w-[52ch]">Create a workspace, invite your team and share your first branded link in a couple of minutes.</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a href="signup.html" class="btn btn-lg bg-canvas text-fg hover:bg-canvas/90">Start for free</a>
+      <a href="mailto:sales@rly.to" class="btn btn-lg text-canvas border border-canvas/25 hover:bg-canvas/10">Talk to sales</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ============ Footer ============ -->
+<footer class="border-t border-line">
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-12 grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_repeat(4,1fr)] text-sm">
+    <div>
+      <a href="#top" class="flex items-center gap-2.5" aria-label="Relay home">
+        <svg viewBox="0 0 28 28" class="size-6" aria-hidden="true"><rect width="28" height="28" rx="7" style="fill:rgb(var(--accent))"/><rect x="7" y="8" width="14" height="2.6" rx="1.3" fill="#fff"/><rect x="7" y="12.7" width="9.5" height="2.6" rx="1.3" fill="#fff" opacity=".85"/><rect x="7" y="17.4" width="5" height="2.6" rx="1.3" fill="#fff" opacity=".7"/></svg>
+        <span class="font-semibold">Relay</span>
+      </a>
+      <p class="text-muted mt-3 max-w-[30ch]">Branded short links and real-time analytics for teams.</p>
+    </div>
+    <div><p class="font-medium">Product</p><ul class="mt-3 space-y-2 text-muted"><li><a href="#product" class="hover:text-fg">Link manager</a></li><li><a href="#product" class="hover:text-fg">Analytics</a></li><li><a href="#product" class="hover:text-fg">Custom domains</a></li><li><a href="#pricing" class="hover:text-fg">Pricing</a></li></ul></div>
+    <div><p class="font-medium">Developers</p><ul class="mt-3 space-y-2 text-muted"><li><a href="#developers" class="hover:text-fg">API reference</a></li><li><a href="#developers" class="hover:text-fg">Webhooks</a></li><li><a href="#" class="hover:text-fg">Status</a></li><li><a href="#" class="hover:text-fg">Changelog</a></li></ul></div>
+    <div><p class="font-medium">Company</p><ul class="mt-3 space-y-2 text-muted"><li><a href="#" class="hover:text-fg">About</a></li><li><a href="#" class="hover:text-fg">Careers</a></li><li><a href="mailto:hello@rly.to" class="hover:text-fg">Contact</a></li></ul></div>
+    <div><p class="font-medium">Legal</p><ul class="mt-3 space-y-2 text-muted"><li><a href="#" class="hover:text-fg">Privacy</a></li><li><a href="#" class="hover:text-fg">Terms</a></li><li><a href="#" class="hover:text-fg">Security</a></li></ul></div>
+  </div>
+  <div class="max-w-[1200px] mx-auto px-5 sm:px-8 py-6 border-t border-line flex flex-wrap items-center justify-between gap-3 text-xs text-subtle">
+    <span>© <span id="year">2026</span> Relay, Inc.</span>
+    <span class="inline-flex items-center gap-2"><span class="live-dot"></span>All systems operational</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  /* ---------- Icons: <i data-icon="name" class="size-4"></i> becomes an inline Lucide SVG ---------- */
+  const ICONS = {"link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>", "check": "<path d=\"M20 6 9 17l-5-5\"/>", "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>", "shuffle": "<path d=\"M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22\"/> <path d=\"m18 2 4 4-4 4\"/> <path d=\"M2 6h1.9c1.5 0 2.9.9 3.6 2.2\"/> <path d=\"M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8\"/> <path d=\"m18 14 4 4-4 4\"/>", "smile": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <path d=\"M8 14s1.5 2 4 2 4-2 4-2\"/> <line x1=\"9\" x2=\"9.01\" y1=\"9\" y2=\"9\"/> <line x1=\"15\" x2=\"15.01\" y1=\"9\" y2=\"9\"/>", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/> <path d=\"m15 5 4 4\"/>", "activity": "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>", "globe": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\"/> <path d=\"M2 12h20\"/>", "shield-check": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"/> <path d=\"m9 12 2 2 4-4\"/>", "mouse-pointer-click": "<path d=\"M14 4.1 12 6\"/> <path d=\"m5.1 8-2.9-.8\"/> <path d=\"m6 12-1.9 2\"/> <path d=\"M7.2 2.2 8 5.1\"/> <path d=\"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z\"/>", "arrow-up-right": "<path d=\"M7 7h10v10\"/> <path d=\"M7 17 17 7\"/>", "chevron-down": "<path d=\"m6 9 6 6 6-6\"/>", "menu": "<line x1=\"4\" x2=\"20\" y1=\"12\" y2=\"12\"/> <line x1=\"4\" x2=\"20\" y1=\"6\" y2=\"6\"/> <line x1=\"4\" x2=\"20\" y1=\"18\" y2=\"18\"/>", "x": "<path d=\"M18 6 6 18\"/> <path d=\"m6 6 12 12\"/>", "zap": "<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>", "users": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/> <circle cx=\"9\" cy=\"7\" r=\"4\"/> <path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/> <path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>", "terminal": "<polyline points=\"4 17 10 11 4 5\"/> <line x1=\"12\" x2=\"20\" y1=\"19\" y2=\"19\"/>", "plus": "<path d=\"M5 12h14\"/> <path d=\"M12 5v14\"/>", "sparkles": "<path d=\"M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z\"/> <path d=\"M20 3v4\"/> <path d=\"M22 5h-4\"/> <path d=\"M4 17v2\"/> <path d=\"M5 18H3\"/>", "minus": "<path d=\"M5 12h14\"/>", "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <path d=\"m9 12 2 2 4-4\"/>", "clock": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <polyline points=\"12 6 12 12 16 14\"/>", "lock": "<rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/> <path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/>", "smartphone": "<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\"/> <path d=\"M12 18h.01\"/>", "monitor": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"/> <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"/> <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"/>", "book-open": "<path d=\"M12 7v14\"/> <path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>", "webhook": "<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/> <path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/> <path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>", "key-round": "<path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"/> <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>", "play": "<polygon points=\"6 3 20 12 6 21 6 3\"/>", "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/> <path d=\"M21 3v5h-5\"/> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/> <path d=\"M8 16H3v5\"/>", "circle-alert": "<circle cx=\"12\" cy=\"12\" r=\"10\"/> <line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/> <line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/>", "list-filter": "<path d=\"M3 6h18\"/> <path d=\"M7 12h10\"/> <path d=\"M10 18h4\"/>", "download": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/> <polyline points=\"7 10 12 15 17 10\"/> <line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/>", "layers": "<path d=\"m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z\"/> <path d=\"m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65\"/> <path d=\"m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65\"/>", "gauge": "<path d=\"m12 14 4-4\"/> <path d=\"M3.34 19a10 10 0 1 1 17.32 0\"/>", "trending-up": "<polyline points=\"22 7 13.5 15.5 8.5 10.5 2 17\"/> <polyline points=\"16 7 22 7 22 13\"/>"};
+  const svg = (name, cls) => `<svg class="${cls || 'size-4'} shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  const hydrate = (root = document) => root.querySelectorAll('i[data-icon]').forEach(el => { el.outerHTML = svg(el.dataset.icon, el.getAttribute('class')); });
+  const $ = id => document.getElementById(id);
+  const fmt = n => n.toLocaleString('en-US');
+
+  /* ---------- Mobile menu ---------- */
+  const menuBtn = $('menu-btn'), mobileNav = $('mobile-nav');
+  menuBtn.addEventListener('click', () => {
+    const open = mobileNav.classList.toggle('hidden') === false;
+    menuBtn.setAttribute('aria-expanded', open);
+    menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    menuBtn.innerHTML = svg(open ? 'x' : 'menu', 'size-5');
+  });
+  mobileNav.addEventListener('click', e => { if (e.target.closest('a')) menuBtn.click(); });
+
+  /* ---------- Hero demo ---------- */
+  const ALNUM = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const ADJ = ['brave', 'calm', 'quiet', 'swift', 'bright', 'bold', 'lucky', 'clever', 'sunny', 'amber', 'cosmic', 'golden', 'mellow', 'crisp'];
+  const NOUN = ['otter', 'falcon', 'maple', 'harbor', 'comet', 'lynx', 'meadow', 'river', 'orbit', 'ember', 'heron', 'canyon', 'willow', 'cedar'];
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const SOURCES = [['Twitter', 'monitor', 0.3], ['Google', 'monitor', 0.24], ['Direct', 'smartphone', 0.2], ['LinkedIn', 'smartphone', 0.12], ['Newsletter', 'smartphone', 0.09], ['Reddit', 'monitor', 0.05]];
+  const DEVICES = ['iPhone', 'Android', 'Mac', 'Windows', 'iPad'];
+  const PLACES = ['United States', 'India', 'United Kingdom', 'Germany', 'Canada', 'Brazil', 'Japan', 'France', 'Singapore', 'Netherlands'];
+  let type = 'random', clicks = 1284, buckets = [], feed = [], timer = null, typing = null;
+
+  const form = $('demo'), urlIn = $('demo-url'), domainSel = $('demo-domain'), aliasIn = $('demo-alias');
+  document.querySelectorAll('[data-type]').forEach(b => b.addEventListener('click', () => {
+    type = b.dataset.type;
+    document.querySelectorAll('[data-type]').forEach(x => x.setAttribute('aria-checked', x === b));
+    $('alias-row').classList.toggle('hidden', type !== 'custom');
+    if (type === 'custom') aliasIn.focus();
+  }));
+  domainSel.addEventListener('change', () => { $('alias-prefix').textContent = domainSel.value + '/'; });
+
+  function slug() {
+    if (type === 'random') return Array.from({ length: 6 }, () => pick(ALNUM)).join('');
+    if (type === 'friendly') return `${pick(ADJ)}-${pick(NOUN)}`;
+    return aliasIn.value.trim();
+  }
+  function err(msg, el) {
+    const p = $('demo-err');
+    [urlIn, aliasIn].forEach(x => x.removeAttribute('aria-invalid'));
+    if (!msg) { p.classList.add('hidden'); return false; }
+    p.textContent = msg; p.classList.remove('hidden'); el.setAttribute('aria-invalid', 'true'); el.focus();
+    return true;
+  }
+  function drawSpark() {
+    const W = 260, H = 56, max = Math.max(4, ...buckets);
+    const pts = buckets.map((v, i) => [i * (W / (buckets.length - 1)), H - 4 - (v / max) * (H - 10)]);
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 1; i < pts.length; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2; d += ` C${cx},${y0} ${cx},${y1} ${x1},${y1}`; }
+    $('spark-line').setAttribute('d', d);
+    $('spark-area').setAttribute('d', `${d} L${W},${H} L0,${H} Z`);
+  }
+  function renderFeed() {
+    const ul = $('demo-feed');
+    if (!feed.length) { ul.innerHTML = `<li class="flex items-center gap-2 h-10 px-2 text-sm text-subtle"><span class="size-3.5 rounded-full border-2 border-line-strong border-t-transparent spin"></span>Waiting for the first click</li>`; return; }
+    const now = Date.now();
+    ul.innerHTML = feed.map((f, i) => `<li class="flex items-center gap-3 h-10 px-2 -mx-2 rounded-md text-sm ${i === 0 && f.fresh ? 'rise bg-accent-soft/50' : ''}">
+      ${svg(f.icon, 'size-4 text-subtle')}
+      <span class="flex-1 min-w-0 truncate">${f.source}<span class="text-subtle"> on ${f.device}</span></span>
+      <span class="hidden sm:inline text-xs text-muted truncate max-w-[40%]">${f.place}</span>
+      <span class="text-xs text-subtle tnum w-9 text-right">${Math.max(0, Math.round((now - f.t) / 1000)) < 2 ? 'now' : Math.round((now - f.t) / 1000) + 's'}</span>
+    </li>`).join('');
+    feed.forEach(f => (f.fresh = false));
+  }
+  function addClick() {
+    let r = Math.random(), acc = 0, src = SOURCES[0];
+    for (const s of SOURCES) { acc += s[2]; if (r <= acc) { src = s; break; } }
+    const device = pick(DEVICES);
+    feed.unshift({ source: src[0], icon: /iPhone|Android|iPad/.test(device) ? 'smartphone' : 'monitor', device, place: pick(PLACES), t: Date.now(), fresh: true });
+    feed = feed.slice(0, 5);
+    clicks += 1;
+    buckets[buckets.length - 1] += 1;
+    const c = $('demo-clicks'); c.textContent = fmt(clicks); c.classList.remove('ticked'); void c.offsetWidth; c.classList.add('ticked');
+    renderFeed(); drawSpark();
+  }
+  function loop() {
+    clearInterval(timer);
+    let ticks = 0;
+    timer = setInterval(() => {
+      if (document.hidden) return;
+      ticks++;
+      if (ticks % 4 === 0) { buckets.push(0); buckets.shift(); drawSpark(); }
+      if (Math.random() < 0.55) addClick(); else renderFeed();
+    }, 1300);
+  }
+  function typeOut(text) {
+    const el = $('demo-short'), caret = $('demo-caret');
+    clearInterval(typing); el.textContent = ''; caret.classList.remove('hidden');
+    let i = 0;
+    typing = setInterval(() => {
+      el.textContent = text.slice(0, ++i);
+      if (i >= text.length) { clearInterval(typing); setTimeout(() => caret.classList.add('hidden'), 900); }
+    }, 34);
+  }
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    let raw = urlIn.value.trim();
+    if (raw && !/^https?:\/\//i.test(raw)) raw = 'https://' + raw;
+    let ok = false; try { const u = new URL(raw); ok = /\.[a-z]{2,}$/i.test(u.hostname); } catch {}
+    if (err(!raw ? 'Paste a long URL to shorten' : !ok ? 'Enter a full web address, like https://acme.com/launch' : '', urlIn)) return;
+    const s = slug();
+    if (type === 'custom' && err(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{2,31}$/.test(s) ? 'Use 3 to 32 letters, numbers, hyphens or underscores' : '', aliasIn)) return;
+    err('');
+    const go = $('demo-go');
+    go.disabled = true;
+    go.innerHTML = '<svg class="size-4 spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="2.5"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+    clearInterval(timer);
+    setTimeout(() => {
+      go.disabled = false; go.textContent = 'Shorten';
+      const long = $('demo-long');
+      long.textContent = raw; long.classList.remove('gone'); void long.offsetWidth;
+      setTimeout(() => long.classList.add('gone'), 250);
+      typeOut(`${domainSel.value}/${s}`);
+      clicks = 0; $('demo-clicks').textContent = '0';
+      buckets = new Array(24).fill(0); feed = [];
+      renderFeed(); drawSpark();
+      setTimeout(() => { addClick(); loop(); }, 1600);
+    }, 450);
+  });
+  $('demo-copy').addEventListener('click', e => copy('https://' + $('demo-short').textContent, e.currentTarget, 'size-4'));
+
+  async function copy(text, btn, size) {
+    try { await navigator.clipboard.writeText(text); } catch {
+      const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); } catch {} t.remove();
+    }
+    const prev = btn.innerHTML;
+    btn.innerHTML = btn.textContent.trim() ? svg('check', size) + 'Copied' : svg('check', size + ' text-ok');
+    setTimeout(() => (btn.innerHTML = prev), 1400);
+  }
+  $('code-copy').addEventListener('click', e => copy($('code-req').textContent, e.currentTarget, 'size-3.5'));
+
+  // seed the demo so it is already live on load
+  const r0 = [3, 5, 4, 6, 9, 7, 8, 12, 10, 9, 13, 16, 14, 18, 17, 21, 19, 24, 22, 26, 25, 29, 27, 31];
+  buckets = r0.slice();
+  feed = [
+    { source: 'Twitter', icon: 'smartphone', device: 'iPhone', place: 'United States', t: Date.now() - 4000 },
+    { source: 'Google', icon: 'monitor', device: 'Mac', place: 'Germany', t: Date.now() - 9000 },
+    { source: 'Newsletter', icon: 'smartphone', device: 'Android', place: 'India', t: Date.now() - 15000 },
+  ];
+
+  /* ---------- Product tour tabs ---------- */
+  const tabs = [...document.querySelectorAll('[role="tab"][data-tab]')];
+  function select(tab, focus) {
+    tabs.forEach(t => {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1;
+      const p = $(t.getAttribute('aria-controls'));
+      p.classList.toggle('hidden', !on);
+      if (on) { p.classList.remove('rise'); void p.offsetWidth; p.classList.add('rise'); }
+    });
+    if (focus) tab.focus();
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(t));
+    t.addEventListener('keydown', e => {
+      const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (d) { e.preventDefault(); select(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+
+  /* ---------- Mock content (edit freely) ---------- */
+  const LINKS = [
+    ['active', 'rly.to/mQ3vT9', 'youtube.com/watch?v=Hk3dR8vXp2Q', '64,120'],
+    ['active', 'go.acme.com/q4-launch', 'acme.com/products/orbit-x?utm_source=twitter', '48,912'],
+    ['active', 'acme.link/brave-otter', 'acme.com/blog/how-we-cut-cold-starts', '31,876'],
+    ['paused', 'acme.link/summit26', 'summit.acme.com/2026/agenda', '27,904'],
+    ['active', 'go.acme.com/careers', 'boards.greenhouse.io/acmecorp/jobs', '22,450'],
+    ['active', 'go.acme.com/docs', 'docs.acme.com/getting-started/quickstart', '19,780'],
+  ];
+  $('mock-links').innerHTML = LINKS.map(([s, short, dest, c]) => `<div class="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[96px_minmax(0,1fr)_minmax(0,1.2fr)_80px] items-center gap-3 sm:gap-4 px-4 h-14">
+      ${s === 'active' ? '<span class="badge badge-ok w-fit"><span class="size-1.5 rounded-full bg-current"></span><span class="hidden sm:inline">Active</span></span>' : '<span class="badge badge-muted w-fit"><span class="size-1.5 rounded-full bg-current"></span><span class="hidden sm:inline">Paused</span></span>'}
+      <span class="font-mono text-[13px] truncate">${short}</span>
+      <span class="hidden sm:block text-muted truncate">${dest}</span>
+      <span class="text-right tnum font-medium">${c}</span>
+    </div>`).join('');
+
+  const ROLES = [['View links', 1, 1, 1], ['Create and edit links', 1, 1, 0], ['Delete links', 1, 0, 0], ['Export reports', 1, 1, 0], ['Manage members', 1, 0, 0], ['Manage billing', 1, 0, 0]];
+  $('mock-roles').innerHTML = `<div class="grid grid-cols-[minmax(0,1fr)_80px_80px_80px] items-center h-12 px-4 border-b border-line bg-sunken/60 text-xs text-subtle"><span>Permission</span><span class="text-center font-semibold text-fg">Admin</span><span class="text-center font-semibold text-fg">Editor</span><span class="text-center font-semibold text-fg">Viewer</span></div>` +
+    ROLES.map(([p, a, e, v]) => `<div class="grid grid-cols-[minmax(0,1fr)_80px_80px_80px] items-center h-12 px-4 border-b border-line last:border-b-0"><span>${p}</span>${[a, e, v].map((x, i) => `<span class="flex justify-center"><span class="mini-chk ${x ? 'on' : ''} ${i === 0 ? 'lock' : ''}"></span></span>`).join('')}</div>`).join('') +
+    `<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-sunken/40"><span class="text-xs text-muted">Need an Analyst or Contractor role?</span><span class="badge badge-accent">${svg('sparkles', 'size-3')}Custom roles on Gold</span></div>`;
+
+  /* ---------- Pricing ---------- */
+  const PLANS = [
+    { name: 'Free', price: 0, per: 'forever', desc: 'For trying Relay on a personal project.', cta: 'Start for free', href: 'signup.html',
+      feats: [[1, '<b>25</b> links per month'], [1, '<b>5,000</b> tracked clicks per month'], [0, 'Custom domains'], [1, '<b>1</b> team member'], [0, 'Role-based access control'], [1, '<b>30 days</b> of analytics history'], [0, 'UTM builder, expiry and passwords'], [0, 'SAML single sign-on and audit log']] },
+    { name: 'Silver', price: 12, per: 'per month', desc: 'For teams that share links every day.', cta: 'Start with Silver', href: 'signup.html?plan=silver',
+      feats: [[1, '<b>500</b> links per month'], [1, '<b>250,000</b> tracked clicks per month'], [1, '<b>3</b> custom domains'], [1, '<b>25</b> team members'], [1, 'Role-based access with <b>3 built-in roles</b>'], [1, '<b>1 year</b> of analytics history'], [1, 'UTM builder, expiry and passwords'], [0, 'SAML single sign-on and audit log']] },
+    { name: 'Gold', price: 49, per: 'per month', desc: 'For organizations running links at scale.', cta: 'Start with Gold', href: 'signup.html?plan=gold', popular: true,
+      feats: [[1, '<b>5,000</b> links per month'], [1, '<b>2.5 million</b> tracked clicks per month'], [1, '<b>Unlimited</b> custom domains'], [1, '<b>Unlimited</b> team members'], [1, '<b>Custom roles</b> and granular permissions'], [1, '<b>Unlimited</b> analytics history'], [1, 'UTM builder, expiry and passwords'], [1, 'SAML single sign-on and audit log']] },
+  ];
+  $('plans').innerHTML = PLANS.map(p => `<div class="relative flex flex-col rounded-2xl p-6 bg-surface ${p.popular ? 'border-2 border-accent' : 'border border-line'}" ${p.popular ? 'style="box-shadow:0 24px 50px -24px rgb(var(--accent) / .45)"' : ''}>
+    ${p.popular ? `<span class="badge absolute -top-3 left-6 border-accent bg-accent text-white">${svg('sparkles', 'size-3')}Most popular</span>` : ''}
+    <h3 class="text-base font-semibold">${p.name}</h3>
+    <p class="text-sm text-muted mt-1">${p.desc}</p>
+    <p class="mt-6 flex items-baseline gap-1.5"><span class="text-[44px] leading-none font-semibold tracking-[-0.04em] tnum">$${p.price}</span><span class="text-sm text-muted">${p.per}</span></p>
+    <a href="${p.href}" class="btn ${p.popular ? 'btn-primary' : 'btn-secondary'} btn-lg w-full mt-6">${p.cta}</a>
+    <ul class="mt-7 space-y-3 text-sm">${p.feats.map(([ok, t]) => `<li class="flex items-start gap-2.5 ${ok ? 'text-muted [&_b]:text-fg [&_b]:font-medium' : 'text-subtle'}">${ok ? svg('check', `size-4 mt-0.5 ${p.popular ? 'text-accent-text' : 'text-fg'}`) : svg('minus', 'size-4 mt-0.5 opacity-60')}<span>${ok ? t : t.replace(/<\/?b>/g, '') + '<span class="sr-only"> (not included)</span>'}</span></li>`).join('')}</ul>
+  </div>`).join('');
+
+  /* ---------- FAQ ---------- */
+  const FAQ = [
+    ['Can I use my own domain?', 'Yes, on Silver and Gold. Add one CNAME record at your DNS provider. Relay verifies it and issues an SSL certificate automatically, usually within a few minutes.'],
+    ['What counts as a tracked click?', 'Every visit to a short link that isn’t from a known bot or link preview crawler. Repeat visits count as clicks, and once as a unique visitor.'],
+    ['What happens if we go over our plan’s limits?', 'Existing links keep redirecting. Creating new links pauses until your next cycle or until you upgrade, and Admins get an email at 80% and 100% of each limit.'],
+    ['Can I change where a link goes after sharing it?', 'Yes. Admins and Editors can change the destination, pause a link or set an expiration date without changing the short link people already have.'],
+    ['Do you support single sign-on?', 'SAML single sign-on with Okta, Microsoft Entra ID and Google Workspace is included with Gold, along with an audit log of every change.'],
+    ['Can we bring links from another shortener?', 'Upload a CSV with destination and alias columns. Relay keeps your existing aliases wherever they’re available on the domain you choose.'],
+  ];
+  $('faq-list').innerHTML = FAQ.map(([q, a], i) => `<details class="faq group" ${i === 0 ? 'open' : ''}>
+    <summary class="flex items-center justify-between gap-6 py-5 text-md font-medium hover:text-accent-text">${q}${svg('chevron-down', 'faq-chev size-4 text-subtle transition-transform duration-200')}</summary>
+    <p class="pb-5 -mt-1 text-sm text-muted max-w-[62ch]">${a}</p>
+  </details>`).join('');
+
+  $('year').textContent = new Date().getFullYear();
+  hydrate();
+  renderFeed(); drawSpark(); loop();
+})();
+</script>
+</body>
+</html>

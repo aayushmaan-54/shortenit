@@ -4,8 +4,6 @@ from fastapi import Request
 
 from app.core import logger
 
-from .request_id import request_id_context
-
 
 async def logging_middleware(request: Request, call_next):
     """
@@ -15,28 +13,24 @@ async def logging_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception:
-        # Unhandled errors never produce a response here; log them as 500 and re-raise
+        process_time = time.perf_counter() - start_time
         logger.exception(
-            "%s %s - 500",
+            "%s %s - 500 (%.1f ms)",
             request.method,
             request.url.path,
-            extra={
-                "request_id": request_id_context.get(),
-                "process_time_s": round(time.perf_counter() - start_time, 4),
-            },
+            process_time * 1000,
+            extra={"process_time_s": round(process_time, 4)},
         )
         raise
     process_time = time.perf_counter() - start_time
 
     logger.info(
-        "%s %s - %s",
+        "%s %s - %s (%.1f ms)",
         request.method,
         request.url.path,
         response.status_code,
-        extra={
-            "request_id": request_id_context.get(),
-            "process_time_s": round(process_time, 4),
-        },
+        process_time * 1000,
+        extra={"process_time_s": round(process_time, 4)},
     )
 
     return response

@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Create your account | Relay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+
+<!-- Tailwind (play CDN). For production, compile Tailwind with the same config instead. -->
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+  // Shared design tokens: reuse this block on every auth page (login, reset, verify).
+  const v = n => `rgb(var(--${n}) / <alpha-value>)`;
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          canvas: v('canvas'), surface: v('surface'), sunken: v('sunken'),
+          line: { DEFAULT: v('line'), strong: v('line-strong') },
+          fg: v('fg'), muted: v('muted'), subtle: v('subtle'),
+          accent: { DEFAULT: v('accent'), hover: v('accent-hover'), text: v('accent-text'), soft: v('accent-soft') },
+          ok: v('ok'), warn: v('warn'), bad: v('bad'),
+        },
+        fontFamily: {
+          sans: ['Geist', 'ui-sans-serif', 'system-ui', '-apple-system', '"Segoe UI"', 'Helvetica', 'Arial', 'sans-serif'],
+          mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        },
+        fontSize: { xs: ['12px', '16px'], sm: ['13px', '20px'], base: ['14px', '22px'], md: ['15px', '24px'], '2xl': ['24px', '32px'], '3xl': ['30px', '38px'] },
+      },
+    },
+  };
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --canvas: 250 250 250; --surface: 255 255 255; --sunken: 244 244 245;
+    --line: 228 228 231; --line-strong: 212 212 216;
+    --fg: 9 9 11; --muted: 82 82 91; --subtle: 113 113 122;
+    --accent: 79 70 229; --accent-hover: 67 56 202; --accent-text: 79 70 229; --accent-soft: 238 242 255;
+    --ok: 21 128 61; --warn: 180 83 9; --bad: 220 38 38;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --canvas: 9 9 11; --surface: 17 17 19; --sunken: 24 24 27;
+      --line: 39 39 42; --line-strong: 63 63 70;
+      --fg: 250 250 250; --muted: 161 161 170; --subtle: 132 132 142;
+      --accent: 79 70 229; --accent-hover: 99 102 241; --accent-text: 165 180 252; --accent-soft: 30 27 75;
+      --ok: 74 222 128; --warn: 251 191 36; --bad: 248 113 113;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: 9 9 11; --surface: 17 17 19; --sunken: 24 24 27;
+    --line: 39 39 42; --line-strong: 63 63 70;
+    --fg: 250 250 250; --muted: 161 161 170; --subtle: 132 132 142;
+    --accent: 79 70 229; --accent-hover: 99 102 241; --accent-text: 165 180 252; --accent-soft: 30 27 75;
+    --ok: 74 222 128; --warn: 251 191 36; --bad: 248 113 113;
+  }
+  :root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); background: rgb(var(--canvas)); }
+  html, body { height: 100%; }
+  body { margin: 0; background: rgb(var(--canvas)); color: rgb(var(--fg)); -webkit-font-smoothing: antialiased; }
+  :focus { outline: none; }
+  :focus-visible { outline: 2px solid rgb(var(--accent) / .7); outline-offset: 2px; border-radius: 6px; }
+
+  .input { width: 100%; height: 40px; padding: 0 12px; border-radius: 6px; border: 1px solid rgb(var(--line)); background: rgb(var(--surface)); color: rgb(var(--fg)); font-size: 14px; transition: border-color .15s, box-shadow .15s; }
+  .input::placeholder { color: rgb(var(--subtle)); }
+  .input:hover { border-color: rgb(var(--line-strong)); }
+  .input:focus { border-color: rgb(var(--accent) / .8); box-shadow: 0 0 0 3px rgb(var(--accent) / .16); outline: none; }
+  .input[aria-invalid="true"] { border-color: rgb(var(--bad)); box-shadow: 0 0 0 3px rgb(var(--bad) / .12); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 500; transition: background-color .15s, border-color .15s, opacity .15s; white-space: nowrap; }
+  .btn:disabled { opacity: .6; pointer-events: none; }
+  .btn-primary { background: rgb(var(--accent)); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 1px 2px rgb(var(--accent) / .3); }
+  .btn-primary:hover { background: rgb(var(--accent-hover)); }
+  .btn-secondary { background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); color: rgb(var(--fg)); }
+  .btn-secondary:hover { background: rgb(var(--sunken)); border-color: rgb(var(--line-strong)); }
+  .chk { appearance: none; width: 16px; height: 16px; flex-shrink: 0; border-radius: 4px; border: 1px solid rgb(var(--line-strong)); background: rgb(var(--surface)); display: grid; place-content: center; cursor: pointer; }
+  .chk:checked { background: rgb(var(--accent)); border-color: rgb(var(--accent)); }
+  .chk:checked::after { content: ""; width: 9px; height: 5px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: translateY(-1px) rotate(-45deg); }
+  .chk[aria-invalid="true"] { border-color: rgb(var(--bad)); }
+  .live-dot { position: relative; width: 6px; height: 6px; border-radius: 9999px; background: rgb(var(--ok)); }
+  .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgb(var(--ok)); animation: ring 1.8s ease-out infinite; }
+  @keyframes ring { from { transform: scale(1); opacity: .55; } to { transform: scale(2.8); opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .rise { animation: rise .35s cubic-bezier(.2,.8,.2,1); }
+  .spin { animation: spin .8s linear infinite; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+</style>
+</head>
+<body class="font-sans">
+<div class="min-h-full grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+
+  <!-- Left: form -->
+  <main class="flex flex-col px-5 sm:px-10 py-6 sm:py-8">
+    <header class="flex items-center justify-between gap-4">
+      <a href="#" class="flex items-center gap-2.5" aria-label="Relay home">
+        <svg viewBox="0 0 28 28" class="size-7" aria-hidden="true"><rect width="28" height="28" rx="7" style="fill:rgb(var(--accent))"/><rect x="7" y="8" width="14" height="2.6" rx="1.3" fill="#fff"/><rect x="7" y="12.7" width="9.5" height="2.6" rx="1.3" fill="#fff" opacity=".85"/><rect x="7" y="17.4" width="5" height="2.6" rx="1.3" fill="#fff" opacity=".7"/></svg>
+        <span class="text-[15px] font-semibold tracking-tight">Relay</span>
+      </a>
+      <p class="text-sm text-muted">Have an account? <a href="login.html" class="font-medium text-fg hover:text-accent-text underline-offset-4 hover:underline">Sign in</a></p>
+    </header>
+
+    <div class="flex-1 flex items-center">
+      <div class="w-full max-w-[400px] mx-auto py-10">
+
+        <!-- View 1: sign-up form -->
+        <section id="view-form">
+          <h1 class="text-2xl sm:text-3xl font-semibold tracking-[-0.022em]">Create your account</h1>
+          <p class="text-sm text-muted mt-1.5">Start on the Free plan. No card needed, upgrade any time.</p>
+
+          <div class="grid grid-cols-2 gap-2 mt-7">
+            <button type="button" class="btn btn-secondary" data-provider="Google">
+              <!-- Replace with Google's official "G" mark, per Google Identity branding guidelines -->
+              <svg class="size-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+              Google
+            </button>
+            <button type="button" class="btn btn-secondary" data-provider="SSO">
+              <svg class="size-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg>
+              Single sign-on
+            </button>
+          </div>
+          <p id="provider-msg" class="text-xs text-muted mt-2 hidden" role="status"></p>
+
+          <div class="flex items-center gap-3 my-6 text-xs text-subtle"><span class="h-px flex-1 bg-line"></span>or sign up with email<span class="h-px flex-1 bg-line"></span></div>
+
+          <form id="signup" class="space-y-4" novalidate>
+            <div>
+              <label for="name" class="block text-sm font-medium mb-1.5">Full name</label>
+              <input id="name" name="name" class="input" autocomplete="name" placeholder="Maya Chen" aria-describedby="name-msg">
+              <p id="name-msg" class="text-xs text-bad mt-1.5 hidden"></p>
+            </div>
+            <div>
+              <label for="email" class="block text-sm font-medium mb-1.5">Work email</label>
+              <input id="email" name="email" type="email" class="input" autocomplete="email" inputmode="email" placeholder="maya@acme.com" spellcheck="false" aria-describedby="email-msg">
+              <p id="email-msg" class="text-xs mt-1.5 hidden"></p>
+            </div>
+            <div>
+              <label for="password" class="block text-sm font-medium mb-1.5">Password</label>
+              <div class="relative">
+                <input id="password" name="password" type="password" class="input pr-11" autocomplete="new-password" placeholder="At least 8 characters" aria-describedby="pw-msg">
+                <button type="button" id="pw-toggle" class="absolute right-1 top-1/2 -translate-y-1/2 size-8 inline-flex items-center justify-center rounded-md text-muted hover:text-fg hover:bg-sunken" aria-label="Show password" aria-pressed="false">
+                  <svg id="pw-eye" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+              <div class="flex gap-1 mt-2" aria-hidden="true">
+                <span class="pw-bar h-1 flex-1 rounded-full bg-sunken transition-colors"></span><span class="pw-bar h-1 flex-1 rounded-full bg-sunken transition-colors"></span><span class="pw-bar h-1 flex-1 rounded-full bg-sunken transition-colors"></span><span class="pw-bar h-1 flex-1 rounded-full bg-sunken transition-colors"></span>
+              </div>
+              <p id="pw-msg" class="text-xs text-subtle mt-1.5">Use 8 or more characters with a mix of letters, numbers and symbols.</p>
+            </div>
+            <div>
+              <label class="flex items-start gap-2.5 text-sm text-muted cursor-pointer">
+                <input id="terms" type="checkbox" class="chk mt-0.5" aria-describedby="terms-msg">
+                <span>I agree to the <a href="#" class="text-fg underline underline-offset-4 decoration-line-strong hover:decoration-fg">Terms of Service</a> and <a href="#" class="text-fg underline underline-offset-4 decoration-line-strong hover:decoration-fg">Privacy Policy</a>.</span>
+              </label>
+              <p id="terms-msg" class="text-xs text-bad mt-1.5 hidden"></p>
+            </div>
+            <button id="submit" type="submit" class="btn btn-primary w-full h-11 mt-2">Create account</button>
+          </form>
+        </section>
+
+        <!-- View 2: verify email -->
+        <section id="view-verify" class="hidden text-center sm:text-left" aria-live="polite">
+          <span class="inline-flex size-12 items-center justify-center rounded-xl bg-accent-soft text-accent-text">
+            <svg class="size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/><path d="m16 19 2 2 4-4"/></svg>
+          </span>
+          <h1 tabindex="-1" id="verify-title" class="text-2xl sm:text-3xl font-semibold tracking-[-0.022em] mt-5">Check your inbox</h1>
+          <p class="text-sm text-muted mt-2">We sent a verification link to <span id="sent-to" class="font-medium text-fg"></span>. Open it to finish setting up your workspace. The link expires in 24 hours.</p>
+          <div class="flex flex-col sm:flex-row gap-2 mt-7">
+            <button id="resend" type="button" class="btn btn-secondary sm:flex-1">Resend email</button>
+            <button id="change-email" type="button" class="btn btn-secondary sm:flex-1">
+              <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+              Use a different email
+            </button>
+          </div>
+          <p class="text-xs text-subtle mt-5">Can’t find it? Check your spam folder, or ask your IT team to allow mail from noreply@rly.to.</p>
+        </section>
+
+      </div>
+    </div>
+
+    <footer class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-subtle">
+      <span>© 2026 Relay, Inc.</span>
+      <a href="#" class="hover:text-fg">Privacy</a>
+      <a href="#" class="hover:text-fg">Terms</a>
+      <a href="#" class="hover:text-fg">Status</a>
+    </footer>
+  </main>
+
+  <!-- Right: product panel (hidden on small screens) -->
+  <aside class="hidden lg:flex flex-col justify-center m-3 rounded-2xl border border-line bg-sunken/70 px-12 xl:px-16 py-12 overflow-hidden" aria-label="About Relay">
+    <div class="max-w-[440px]">
+      <h2 class="text-3xl font-semibold tracking-[-0.022em] leading-[1.2]">Short links your whole team can manage.</h2>
+      <ul class="mt-8 space-y-5">
+        <li class="flex gap-3.5">
+          <span class="size-9 shrink-0 rounded-lg border border-line bg-surface grid place-items-center text-muted"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg></span>
+          <div><p class="text-sm font-medium">Your own domains</p><p class="text-sm text-muted mt-0.5">Serve links from go.yourcompany.com. SSL is handled for you.</p></div>
+        </li>
+        <li class="flex gap-3.5">
+          <span class="size-9 shrink-0 rounded-lg border border-line bg-surface grid place-items-center text-muted"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg></span>
+          <div><p class="text-sm font-medium">Real-time analytics</p><p class="text-sm text-muted mt-0.5">Clicks, referrers, devices and countries as they happen.</p></div>
+        </li>
+        <li class="flex gap-3.5">
+          <span class="size-9 shrink-0 rounded-lg border border-line bg-surface grid place-items-center text-muted"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg></span>
+          <div><p class="text-sm font-medium">Roles and permissions</p><p class="text-sm text-muted mt-0.5">Give every teammate exactly the access they need.</p></div>
+        </li>
+      </ul>
+
+      <!-- Product preview card -->
+      <div class="mt-10 rounded-xl border border-line bg-surface p-5" style="box-shadow:0 1px 2px rgb(9 9 11 / .04), 0 18px 40px -20px rgb(9 9 11 / .18)" aria-hidden="true">
+        <div class="flex items-center justify-between gap-3">
+          <span class="font-mono text-sm">go.acme.com/q4-launch</span>
+          <span class="inline-flex items-center gap-1.5 h-[22px] px-2 rounded-full border border-ok/20 text-ok text-xs font-medium"><span class="live-dot"></span>Live</span>
+        </div>
+        <div class="flex items-end justify-between gap-4 mt-4">
+          <div>
+            <p class="text-xs text-muted">Clicks today</p>
+            <p id="live-count" class="text-3xl font-semibold tracking-[-0.022em] tnum mt-0.5">2,418</p>
+          </div>
+          <svg width="180" height="52" viewBox="0 0 180 52" fill="none">
+            <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:rgb(var(--accent-text));stop-opacity:.25"/><stop offset="1" style="stop-color:rgb(var(--accent-text));stop-opacity:0"/></linearGradient></defs>
+            <path d="M0 40 C15 38 20 30 35 32 S60 42 75 30 S100 14 115 22 S140 30 152 16 S172 8 180 6 L180 52 L0 52 Z" fill="url(#sg)"/>
+            <path d="M0 40 C15 38 20 30 35 32 S60 42 75 30 S100 14 115 22 S140 30 152 16 S172 8 180 6" style="stroke:rgb(var(--accent-text))" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="mt-5 pt-4 border-t border-line space-y-2.5 text-sm">
+          <div class="flex items-center gap-3"><span class="w-20 text-muted">Twitter</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[78%] rounded-full bg-accent"></span></span><span class="w-10 text-right tnum text-muted">41%</span></div>
+          <div class="flex items-center gap-3"><span class="w-20 text-muted">Google</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[52%] rounded-full bg-accent/80"></span></span><span class="w-10 text-right tnum text-muted">27%</span></div>
+          <div class="flex items-center gap-3"><span class="w-20 text-muted">Direct</span><span class="h-1.5 flex-1 rounded-full bg-sunken overflow-hidden"><span class="block h-full w-[34%] rounded-full bg-accent/60"></span></span><span class="w-10 text-right tnum text-muted">18%</span></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const form = $('signup'), submit = $('submit');
+  const fields = { name: $('name'), email: $('email'), password: $('password'), terms: $('terms') };
+  const touched = {};
+  const PERSONAL = /@(gmail|googlemail|yahoo|hotmail|outlook|live|icloud|aol|proton|protonmail)\./i;
+  const spinner = '<svg class="size-4 spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity=".3" stroke-width="2.5"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+
+  // --- validation rules (swap in your API errors here) ---
+  const rules = {
+    name: v => (v.trim().length < 2 ? 'Enter your full name' : ''),
+    email: v => (!v.trim() ? 'Enter your email address' : !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v.trim()) ? 'Enter a valid email, like maya@acme.com' : ''),
+    password: v => (v.length < 8 ? 'Use at least 8 characters' : ''),
+    terms: (_, el) => (!el.checked ? 'Accept the terms to create your account' : ''),
+  };
+  function show(key, force) {
+    const el = fields[key], err = rules[key](el.value, el);
+    if (!(touched[key] || force)) return !err;
+    el.setAttribute('aria-invalid', err ? 'true' : 'false');
+    if (key === 'password') { strength(); if (err) { const m = $('pw-msg'); m.textContent = err; m.className = 'text-xs text-bad mt-1.5'; } return !err; }
+    const m = $(key === 'terms' ? 'terms-msg' : key + '-msg');
+    if (key === 'email' && !err && PERSONAL.test(el.value)) {
+      m.textContent = 'Personal email works, but a work email lets teammates find your workspace.';
+      m.className = 'text-xs text-subtle mt-1.5';
+    } else {
+      m.textContent = err;
+      m.className = 'text-xs text-bad mt-1.5' + (err ? '' : ' hidden');
+    }
+    return !err;
+  }
+
+  // --- password strength ---
+  const LEVELS = [['Too short', 'bg-bad', 'text-bad'], ['Weak', 'bg-bad', 'text-bad'], ['Fair', 'bg-warn', 'text-warn'], ['Good', 'bg-accent', 'text-accent-text'], ['Strong', 'bg-ok', 'text-ok']];
+  function strength() {
+    const v = fields.password.value;
+    let s = 0;
+    if (v.length >= 8) { s = 1; if (v.length >= 12) s++; if (/[a-z]/.test(v) && /[A-Z]/.test(v)) s++; if (/\d/.test(v) && /[^A-Za-z0-9]/.test(v)) s++; }
+    const [label, bar, text] = LEVELS[s];
+    document.querySelectorAll('.pw-bar').forEach((b, i) => { b.className = `pw-bar h-1 flex-1 rounded-full transition-colors ${v && i < Math.max(1, s) ? bar : 'bg-sunken'}`; });
+    const m = $('pw-msg');
+    if (!v) { m.textContent = 'Use 8 or more characters with a mix of letters, numbers and symbols.'; m.className = 'text-xs text-subtle mt-1.5'; return; }
+    m.textContent = s === 0 ? `${label}: ${8 - v.length} more character${8 - v.length === 1 ? '' : 's'} needed` : s < 3 ? `${label}. Add length, capitals or symbols to make it harder to guess.` : `${label} password`;
+    m.className = `text-xs mt-1.5 ${s === 0 && !touched.password ? 'text-subtle' : text}`;
+  }
+
+  Object.entries(fields).forEach(([k, el]) => {
+    el.addEventListener('blur', () => { if (el.value || k === 'terms') { touched[k] = true; show(k); } });
+    el.addEventListener(k === 'terms' ? 'change' : 'input', () => { if (k === 'password') strength(); if (touched[k] || k === 'terms') { touched[k] = true; show(k); } });
+  });
+
+  $('pw-toggle').addEventListener('click', e => {
+    const on = fields.password.type === 'password';
+    fields.password.type = on ? 'text' : 'password';
+    e.currentTarget.setAttribute('aria-pressed', on);
+    e.currentTarget.setAttribute('aria-label', on ? 'Hide password' : 'Show password');
+    $('pw-eye').innerHTML = on
+      ? '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'
+      : '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>';
+    fields.password.focus();
+  });
+
+  // --- social / SSO buttons: point these at your OAuth endpoints ---
+  document.querySelectorAll('[data-provider]').forEach(b => b.addEventListener('click', () => {
+    const msg = $('provider-msg');
+    msg.textContent = `Redirecting to ${b.dataset.provider === 'SSO' ? 'your identity provider' : b.dataset.provider}…`;
+    msg.classList.remove('hidden');
+    // window.location.href = b.dataset.provider === 'SSO' ? '/auth/sso' : '/auth/google';
+  }));
+
+  // --- submit ---
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const ok = Object.keys(fields).map(k => show(k, true)).every(Boolean);
+    Object.keys(fields).forEach(k => (touched[k] = true));
+    if (!ok) { const first = Object.keys(fields).find(k => rules[k](fields[k].value, fields[k])); fields[first].focus(); return; }
+    submit.disabled = true;
+    submit.innerHTML = spinner + 'Creating account…';
+    // Replace this timeout with: fetch('/api/signup', { method: 'POST', body: JSON.stringify({...}) })
+    setTimeout(() => {
+      $('sent-to').textContent = fields.email.value.trim();
+      $('view-form').classList.add('hidden');
+      const v = $('view-verify'); v.classList.remove('hidden'); v.classList.add('rise');
+      $('verify-title').focus();
+      submit.disabled = false; submit.textContent = 'Create account';
+    }, 900);
+  });
+
+  // --- verify view ---
+  let cooldown = 0, timer;
+  $('resend').addEventListener('click', e => {
+    if (cooldown) return;
+    const b = e.currentTarget; cooldown = 30;
+    b.disabled = true; b.textContent = 'Email sent. Resend in 30s';
+    timer = setInterval(() => {
+      cooldown--;
+      b.textContent = cooldown ? `Email sent. Resend in ${cooldown}s` : 'Resend email';
+      if (!cooldown) { clearInterval(timer); b.disabled = false; }
+    }, 1000);
+  });
+  $('change-email').addEventListener('click', () => {
+    $('view-verify').classList.add('hidden');
+    $('view-form').classList.remove('hidden');
+    fields.email.focus(); fields.email.select();
+  });
+
+  // --- live counter in the preview card ---
+  const live = $('live-count');
+  let n = 2418;
+  setInterval(() => { if (document.hidden || Math.random() < 0.35) return; n += 1 + Math.floor(Math.random() * 3); live.textContent = n.toLocaleString('en-US'); }, 1800);
+})();
+</script>
+</body>
+</html>

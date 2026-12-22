@@ -1,138 +1,206 @@
 # Auth Design
-- Auth design for secure, stateless authentication using custom JWT
-- Covers token storage, rotation, session handling and common attack prevention
+- JWT-based authentication with stateless access tokens and stateful refresh tokens.
+- Support multi-device login, token rotation, reuse detection and session revocation.
+
+## Configuration
+| Configuration | Value |
+|---|---|
+| Access token lifetime | 15 minutes |
+| Refresh token lifetime | 7 days (sliding) |
+| Absolute session lifetime | 30 days |
+| Rotation grace period | 5 seconds |
+| Clock skew leeway | 30 seconds |
+| OTP lifetime | 5 minutes |
+| OTP resend cooldown | 60 seconds |
+| OTP verification attempts | 5 per challenge |
+| OTP send limit | 3 per hour per browser, 10 per hour per email |
+| Aggregate OTP failures | 20 per 15 minutes |
+| Trusted device lifetime | 90 days |
 
 ## Tokens
-- **Access token (AT)**
-  - Short lived (~10-15 min)
-  - Stored in client memory (JS variable), not `localStorage` / `sessionStorage`
-  - Any script running on the page (XSS) can read `localStorage`; memory is harder to reach and is wiped on reload
-  - Sent in `Authorization: Bearer <AT>` header
-- **Refresh token (RT)**
-  - Long lived (~7 days)
-  - Stored in `HttpOnly; Secure; SameSite=Strict` cookie, `Path=/auth` (so both `/auth/refresh` and `/auth/logout` get it)
-  - JS can't read it, browser attaches it automatically, and all tabs share the same cookie
-- **Claims**
-  - `sub` user id, `jti` unique token id, `iat`, `exp`
-  - `iss` (our API) and `aud` (our frontend), validate both on decode
-  - `type`: `access` | `refresh` (reject an RT used as an AT and vice versa)
-  - `fid`: `family_id` (refresh token only)
-  - `fgp`: fingerprint hash (see [Fingerprinting](#contextual-fingerprinting))
-- Since AT lives in memory, every page reload / new tab calls `/refresh` first to get an AT
-- **Decoding**
-  - Pin the allowed algorithm (never trust the token's `alg` header)
-  - Allow small clock skew leeway (~30s) for `exp` / `iat`
+- Use cryptographically secure signing keys.
+- Never trust the token's `alg` header; use a fixed server-side algorithm.
+- Use `kid` to select the signing key. Reject unknown keys.
+- Support key rotation; retain old keys until their tokens expire. Retire compromised keys immediately.
+- Validate signature, required claims, claim values and fingerprint.
+- Reject tokens whose `typ` does not match the expected token type.
+- Use separate audiences and validation rules for AT and RT.
+- Apply clock skew leeway when validating `exp`, `nbf` and `iat`.
+- `jti` changes with every newly issued token; `sid` remains unchanged throughout the session.
+- Neither token may expire beyond the absolute session lifetime.
 
-## Signing Keys
-- HS256 with a strong random secret is fine for a single backend
-- Switch to RS256 if other services need to verify tokens (they get only the public key)
-- Add `kid` (key id) in JWT header so keys can be rotated without logging everyone out
-  - New tokens signed with new key, old key kept for verification until its tokens expire
+### Headers
+- `alg` — Algorithm
+- `typ` — Type (`at+jwt` or `rt+jwt`)
+- `kid` — Key ID
 
-## Sessions (Source of Truth)
-- **DB `sessions` table** is the source of truth: `family_id`, `user_id`, `current_jti`, `created_at`, `last_used_at`, device info
-- **Redis** is the fast cache for `/refresh` checks
-  - Redis miss -> fall back to DB, re-populate Redis
-  - Redis restart doesn't log everyone out
-- Revoke = delete from both (DB first, then Redis)
-- Bonus: `sessions` table gives a "logged in devices" list + "logout from all devices" later
+### Claims
+- `iss` — Issuer
+- `sub` — Subject (User ID)
+- `aud` — Audience
+- `jti` — JWT ID
+- `sid` — Session ID
+- `exp` — Expiration Time
+- `nbf` — Not Before
+- `iat` — Issued At
+- `fgp` — Fingerprint
+
+### Access Token (AT)
+- Stored in client memory, not `localStorage` or `sessionStorage`.
+- Sent through the `Authorization: Bearer <AT>` header.
+- Validated without a session lookup for ordinary requests.
+
+### Refresh Token (RT)
+- Stored in an HttpOnly cookie.
+- Rotated on every successful refresh, except grace-period retries.
+- Requires an active server-side session.
+
+## Cookies
+All cookies use `HttpOnly: true`, `Secure: true`, `SameSite: Strict` and no `Domain` attribute.
+| Cookie | Value | Path | Max-Age |
+|---|---|---|---|
+| `__Secure-RT` | Refresh token | `/api/v1/auth` | Remaining RT lifetime |
+| `__Host-Fgp` | Fingerprint | `/` | Remaining absolute session lifetime |
+| `__Host-Device` | Trusted-device credential | `/` | Trusted device lifetime |
+| `__Secure-Otp` | OTP browser binding | `/api/v1/auth` | OTP lifetime |
+
+- `__Host-Device` is retained after normal logout; see [rate_limit.md](./rate_limit.md#trusted-device).
+
+- Clear cookies on logout or invalid session using the same path and domain configuration.
+
+## Fingerprint
+- Prevent stolen tokens from being used without the corresponding fingerprint cookie.
+- Generate a cryptographically secure random fingerprint on login.
+- Store the raw fingerprint in the cookie and its hash in both tokens.
+- Validate using constant-time comparison; reject missing or mismatched fingerprints.
+- Keep the fingerprint unchanged throughout the session.
+- Does not protect against theft of both credentials or active XSS.
+
+## Session Management
+- Each login creates a new session in MongoDB.
+- Allow users to view active devices and revoke individual or all sessions.
+
+### Session Collection
+| Field | Purpose |
+|---|---|
+| `sid` | Unique session ID |
+| `sub` | User ID |
+| `current_jti` | Current RT ID |
+| `previous_jti` | Previous RT ID |
+| `grace_tokens` | Encrypted AT and RT for grace-period retries |
+| `rotated_at` | Last rotation time |
+| `created_at` | Session creation time |
+| `expires_at` | Sliding expiration |
+| `absolute_expires_at` | Absolute expiration |
+| `revoked_at` | Revocation time |
+| `revocation_reason` | Reason for revocation |
+| `ip_address` | IP address at login |
+| `user_agent` | User agent at login |
+| `device_info` | Browser, OS and device type |
 
 ## Refresh Token Rotation
-- On every `/refresh`:
-  - Verify RT (signature, `exp`, `type`, `iss`, `aud`)
-  - Check `jti` matches current one for its family
-  - Check family is under its absolute lifetime (see below)
-  - Invalidate old RT
-  - Send new AT + new RT
-  - Update `family:<family_id> -> jti` (Redis + DB)
-- Do the check + update atomically (Lua script / `WATCH` + `MULTI`) so 2 parallel requests can't both pass
-- **Absolute session lifetime**
-  - Each rotation gives a new RT, so without a cap an active user stays logged in forever
-  - Store `family_created_at`; if `now - family_created_at > 30 days` -> reject, force re-login
-  - Redis key TTL = `min(rt_ttl, remaining absolute lifetime)`
+- Validate the RT, fingerprint, session ownership and session status.
+- If the RT is current, issue a new AT and RT, extending the sliding expiration within the absolute lifetime.
+- Perform rotation atomically to prevent concurrent requests from rotating the same token twice.
+- If the session state changes concurrently, reload it and evaluate grace-period or reuse conditions.
 
-## Reuse Detection
-- On login create a new `family_id`; it identifies the whole session until RT expires
-- Only the **latest** `jti` of a family is valid; anything older is a reused token
-- Ex:
-  - Attacker steals RT1, calls `/refresh` -> gets AT2 + RT2; current: `family:<id> -> RT2`
-  - User later calls `/refresh` with RT1 -> `RT1 != RT2` -> **reuse detected**
-  - Works the other way too: if user refreshes first, attacker's RT1 is now stale
-- On reuse:
-  - Revoke the whole family (DB session row + Redis key)
-  - Optionally revoke all families of `sub` for stricter security
-  - Both attacker and user are logged out; user logs in again
-- Note: ATs already issued stay valid until they expire (no denylist), so keep AT TTL short
+### Grace Period
+- Accept the immediately previous RT within the grace period to handle concurrent requests and lost responses.
+- Return the same previously issued token pair without rotating again or extending any expiration.
+- Securely encrypt and store the token pair, binding it to the session and rotation.
+- Validate grace-period eligibility atomically.
+- Accept the trade-off that stolen credentials can also be replayed within this window.
 
-## Revoking All Sessions of a User
-- `family:<id>` keys alone can't tell which families belong to a user
-- Keep index: Redis set `user_families:<sub>` (add on login, remove on revoke) or query `sessions` table by `user_id`
-- Used on: password change, ban / suspend, reuse detection (strict mode), "logout all devices"
+### Reuse Detection
+- Detect reuse when a valid RT belongs to an active session but is neither the current RT nor an eligible previous RT.
+- Atomically revoke the compromised session, remove grace tokens and require a fresh login.
+- Invalid, expired or fingerprint-mismatched tokens must not trigger reuse-based revocation.
 
-## Multi-tab Race Condition
-- Multiple tabs can call `/refresh` at the same time with the same RT
-- 1st one rotates, 2nd one sends the now old RT -> **false reuse detection**
-- Axios interceptor (single shared refresh promise + queue of failed requests) only fixes this inside **one tab**
-- Fix in 2 layers: **Client** (avoid parallel refresh) + **Server** (grace period as safety net)
+## Client-Side Authentication
+- Restore authentication through refresh on application load.
 
-### Client: Web Locks + BroadcastChannel
-- `BroadcastChannel` alone can't do this, it's just messaging, not a lock
-  - 2 tabs can both send "I'm refreshing" at the same time and both refresh
-  - A tab can't pause/queue requests of another tab
-- Use **Web Locks API** (`navigator.locks.request("refresh", ...)`) for cross-tab mutual exclusion
-- Flow:
-  - Tab gets 401 (or AT about to expire) -> requests lock `refresh`
-  - Only 1 tab holds the lock at a time; others wait
-  - Lock holder: checks if a newer AT was already received via broadcast -> if yes, use it and skip
-  - Else calls `/refresh`, saves new AT, broadcasts **only the AT** on `BroadcastChannel("auth")`, releases lock
-  - Waiting tabs receive the AT (or get the lock, see fresh AT, skip refresh)
-  - Inside each tab, Axios queue retries its failed requests with the new AT
-- Broadcast only AT: RT is in an `HttpOnly` cookie, JS can't read it and every tab already has the new one
-- **Tab closed mid-refresh**:
-  - Browser auto releases the lock when the tab closes, the next waiting tab takes it -> no stuck queue
-  - Still add a timeout (~10s) on waiting; on timeout, retry refresh yourself (server grace period covers it)
+### Single Tab
+- Use an Axios interceptor with a shared refresh promise.
+- Queue requests requiring refresh and retry each request at most once.
+- Refresh only for appropriate authentication errors; never recursively refresh.
 
-### Server: Grace Period
-- Instead of instantly treating an old RT as stolen, allow it for a short window (~10s)
-- In that window return the **same** already generated token pair, don't rotate again
-- Need to store the new pair since it can't be regenerated identically
-- Redis on rotation (RT1 -> RT2):
-  - `SET family:<id> <RT2_jti> EX <ttl>`
-  - `SET grace:<RT1_jti> <AT2 + RT2> EX 10` (use `EX` in the same command, not a separate `EXPIRE`)
-- On `/refresh` with old RT:
-  - `grace:<jti>` exists **and** family's current `jti` is still RT2 **and** fingerprint cookie matches -> return stored pair
-  - else -> reuse detected
-- Fingerprint check stops an attacker on another device from using the grace window
-- Trade-offs:
-  - Attacker inside the same window + same browser still gets the pair, keep the window small
-  - Stored pair sits in plain text in Redis for 10s (acceptable; encrypt if Redis is shared)
-  - Lost response edge case: server rotates, response drops (mobile network), client retries after 10s -> false reuse -> user logged out; rare, acceptable
+### Multiple Tabs
+- Use Web Locks API to coordinate login, refresh and logout across tabs.
+- Use `BroadcastChannel` to share new ATs and logout events.
+- Check whether another tab has already refreshed before issuing another refresh request.
+- Use the server-side grace period as a fallback.
+- Apply timeouts to locks and requests.
 
-## Logout
-- Call `/auth/logout`: delete DB session row + `family:<id>` in Redis + remove from `user_families:<sub>`, clear RT + fgp cookies
-- Broadcast `logout` on `BroadcastChannel("auth")` -> other tabs clear AT from memory and redirect to login
-- Only syncs tabs of same browser; other devices log out when their AT expires and `/refresh` fails
+### Failure Handling
+- Lost responses can be recovered within the grace period. Delayed or out-of-order responses may require reauthentication.
+- Coordinate authentication operations to prevent stale responses from overwriting newer credentials or restoring logged-out sessions.
+- Clear AT and user-specific state across tabs on logout.
+- Temporary network or server failures must not automatically log the user out.
 
-## Token Revocation & Denylists (Will not use this)
-- On logout, password change, ban or suspend, the AT stays valid until it expires
-- Denylist fixes this gap:
-  - Add AT `jti` to Redis denylist with TTL = AT remaining life
-  - On every req check denylist, if present -> unauthorized
-- But it adds a Redis lookup on every req and kills the main JWT benefit (stateless, zero latency validation); usually used for high security apps like banking
-- Instead:
-  - Keep AT TTL short
-  - On password change / ban: revoke all RT families of the user -> no new ATs
-- **Accepted trade-off**: banned user keeps access for up to AT TTL (~15 min); fine for most apps
+## Token Revocation
+| Event | Sessions to revoke |
+|---|---|
+| Logout | Current session |
+| Remote logout | Selected session |
+| Logout everywhere | All sessions |
+| RT reuse | Compromised session |
+| Password change | All other sessions |
+| Password reset | All sessions |
+| Account suspension | All sessions |
 
-## Contextual Fingerprinting
-- Goal: a stolen AT should be useless outside the browser it was issued to
-- **IP**: not usable, changes on mobile when network changes (WiFi <-> mobile data)
-- **User-Agent hash**: weak, easy to spoof and changes on browser updates; don't rely on it
-- **Fingerprint cookie** (use this):
-  - On login / refresh server generates a random value (`secrets.token_hex(32)`)
-  - Raw value -> cookie `__Secure-Fgp` (`HttpOnly; Secure; SameSite=Strict; Path=/`), sent on every API req
-  - `SHA256(value)` -> `fgp` claim in AT (store the hash, never the raw value in the token)
-  - On every req browser sends the cookie + AT header
-  - Server hashes cookie value and compares with `fgp` claim using constant time compare (`hmac.compare_digest`, not `==`)
-  - Attacker who steals the AT can't read the `HttpOnly` cookie, so can't use the AT on another machine
-- RT is already in an `HttpOnly` cookie, so this mainly protects the AT; can also add `fgp` to RT and rotate it along with RT
+- Validate credentials, fingerprint and session ownership before allowing revocation.
+- Remove grace tokens when revoking a session.
+- Revoked sessions cannot refresh, but existing ATs remain valid until expiration.
+- Sensitive operations must additionally check session and account status.
+- Renew the retained session's credentials after password change.
+- Coordinate password changes, account suspension and revocation with concurrent login and refresh to prevent outdated credentials from issuing new tokens.
+
+## Forgot & Reset Password
+- Return a generic response regardless of whether the email exists.
+- Send an OTP to the registered email.
+- After OTP verification, issue a short-lived, single-use reset credential bound to the user and current `credential_version`.
+- Store `credential_version` on the user; increment it on every password change and reset.
+- Reject reset credentials whose version no longer matches the user's.
+- Ensure credential consumption and password changes cannot be replayed, even during partial failures.
+- Revoke all sessions after password reset and require a fresh login.
+- Notify users of password changes and resets.
+
+## Redis
+- Never store raw emails, OTPs or reset credentials.
+- Use keyed hashing for emails and OTPs to prevent offline enumeration.
+- Store an encrypted copy of the OTP alongside its hash, only to resend the same OTP.
+- Bind OTP hashes to the email, purpose and `__Secure-Otp` cookie.
+- Generate OTPs and reset credentials using cryptographically secure randomness.
+
+### Keys
+Prefix all keys with `shortenit:auth:`.
+| Key | Value | TTL | Purpose |
+|---|---|---|---|
+| `otp:{purpose}:{email_hash}:{cookie_hash}` | OTP hash, encrypted OTP and failed attempts | OTP lifetime | OTP verification and resend |
+| `otp_cooldown:{purpose}:{email_hash}:{cookie_hash}` | `1` | 60 sec | Resend cooldown |
+| `password_reset:{token_hash}` | User ID and credential version | 5 min | Authorize password reset |
+
+- Send limits and aggregate failure counters live under `shortenit:ratelimit:`; see [rate_limit.md](./rate_limit.md#otp-rate-limiting).
+
+### OTP Management
+- Allow one active challenge per email, purpose and browser, so one browser's challenge cannot block another's.
+- Identify the browser by the hash of a random `__Secure-Otp` cookie; reuse the cookie if present.
+- Require the OTP and a matching `__Secure-Otp` cookie during verification; reject a mismatched cookie before counting any attempt.
+- While a challenge is valid, resend the same OTP; resending must not reset failed attempts or extend expiration.
+- Create a new challenge only after the previous one expires, is consumed or reaches its attempt limit.
+- Track failed attempts in the challenge, plus aggregate failures per email and purpose.
+- Perform verification, attempt tracking and consumption atomically.
+- Invalidate the challenge after successful verification or maximum failed attempts.
+- Verification attempts must not extend expiration.
+
+## Google Login
+- Planned; not yet designed. Its rate limit is reserved in [rate_limit.md](./rate_limit.md#authentication-rate-limits).
+
+## Cons
+- Revoked sessions and suspended accounts keep valid ATs for up to the AT lifetime.
+- A stolen RT and fingerprint can be replayed within the grace period.
+- Responses delayed beyond the grace period look like reuse and revoke a legitimate session.
+- Fingerprint does not protect against active XSS or theft of both cookies.
+- ATs live in memory, so every page load and new tab needs a refresh request.
+- Multi-tab coordination adds client complexity and depends on Web Locks and `BroadcastChannel`.
+- `SameSite: Strict` and `__Host-` cookies require the frontend and API to be served from the same site.
